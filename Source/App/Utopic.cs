@@ -43,6 +43,7 @@ public partial class Utopic : Game
     private bool showKeyboardFocus;
     private int draggedSlider = -1;
     private int editedField = -1;
+    private PadKeyboard padKeyboard;
     private int textCaret;
     private int textAnchor;
     private bool draggingText;
@@ -209,7 +210,7 @@ public partial class Utopic : Game
             }
 
             // While a wheel is open, each player handles their own cancel key.
-            bool menuCancel = screen != Screen.Match && MenuPressed(Keys.Escape) && !PadAdjustsVolume;
+            bool menuCancel = screen != Screen.Match && MenuPressed(Keys.Escape);
             bool backPressed = screen == Screen.Match
                 ? !matchScreen.BuildWheelOpen && (PadPressed(PadAction.Pause) || ActionPressed(keyboard, GameAction.Pause))
                 : KeyboardPressed(keyboard, Keys.Escape) || menuCancel;
@@ -315,8 +316,7 @@ public partial class Utopic : Game
             case Screen.Setup when editedField >= 0:
             case Screen.Network when editedField >= 0:
             case Screen.BotOptions when editedField >= 0:
-                editedField = -1;
-                draggingText = false;
+                EndTextEdit();
                 showKeyboardFocus = true;
                 break;
             case Screen.Menu:
@@ -471,6 +471,8 @@ public partial class Utopic : Game
             else
             {
                 int step = MenuDirection(keyboard);
+                if (step == 0 && pad.TriggerAdjustment != previousPad.TriggerAdjustment)
+                    step = pad.TriggerAdjustment;
                 if (step != 0) mainMenu.MoveResolution(step);
                 if (clicked || Pressed(keyboard, Keys.Enter) || Pressed(keyboard, Keys.Space))
                 {
@@ -601,30 +603,38 @@ public partial class Utopic : Game
             return true;
         }
 
-        if (!clicked)
+        if (clicked)
         {
-            if (Pressed(keyboard, Keys.Enter) || Pressed(keyboard, Keys.Tab))
-            {
-                selected = screen == Screen.Network ? NextNetworkField(keyboard) :
-                    screen == Screen.BotOptions ? editedField + MainMenu.BotFieldsPerRow(matchOptions) :
-                    MainMenu.LocalName(editedField) ? MainMenu.NextSetupIndex(editedField, 1, matchOptions) :
-                    editedField == MainMenu.SeedIndex && Pressed(keyboard, Keys.Tab)
-                    ? MainMenu.GenerateIndex : MainMenu.StartIndex;
-                editedField = -1;
-                showKeyboardFocus = true;
-                return true;
-            }
-
-            if (!Pressed(keyboard, Keys.Up) && !Pressed(keyboard, Keys.Down))
-            {
-                UpdateTextCaret(keyboard);
-                return true;
-            }
-
-            editedField = -1;
-            moved = false;
+            if (padKeyboard == null) return false;
+            var panel = MainMenu.PadKeyboardBounds(screen, width, editedField, matchOptions, padKeyboard);
+            padKeyboard = null;
+            return panel.Contains(pointer); // Consume clicks over controls hidden by the panel.
         }
-        return false;
+
+        if (!pad.Slot.HasValue || (keyboard != previousKeyboard && keyboard != default))
+            padKeyboard = null;
+        else if (padKeyboard != null)
+        {
+            UpdatePadKeyboard();
+            return true;
+        }
+        else if (MenuPressed(Keys.Enter) || PadStep != Point.Zero)
+        {
+            padKeyboard = new PadKeyboard(screen, editedField);
+            showKeyboardFocus = true;
+            return true;
+        }
+
+        if (KeyboardPressed(keyboard, Keys.Enter) || KeyboardPressed(keyboard, Keys.Tab))
+            FinishTextEdit(KeyboardPressed(keyboard, Keys.Tab));
+        else if (KeyboardPressed(keyboard, Keys.Up) || KeyboardPressed(keyboard, Keys.Down))
+        {
+            EndTextEdit();
+            moved = false;
+            return false;
+        }
+        else UpdateTextCaret(keyboard);
+        return true;
     }
 
     private void ClickTextField(KeyboardState keyboard, int width, Vector2 pointer)
@@ -672,7 +682,7 @@ public partial class Utopic : Game
                 return;
             }
 
-            editedField = -1;
+            EndTextEdit();
             if (selected >= MainMenu.FirstLocalField)
                 ChangeLocalInput(direction);
             else if (selected < MatchOptions.Count)
@@ -696,7 +706,7 @@ public partial class Utopic : Game
         }
 
         if (clicked)
-            editedField = -1;
+            EndTextEdit();
 
         if (heldStepper is { Mouse: true })
         {
@@ -823,7 +833,7 @@ public partial class Utopic : Game
         int back = MainMenu.BotBackIndex(matchOptions);
         if (clicked)
         {
-            if (!MainMenu.IsBotSeed(row, matchOptions)) editedField = -1;
+            if (!MainMenu.IsBotSeed(row, matchOptions)) EndTextEdit();
             if (row < 0) return;
         }
         else
@@ -876,10 +886,50 @@ public partial class Utopic : Game
     private void BeginTextEdit(int field)
     {
         editedField = field;
+        padKeyboard = MenuPressed(Keys.Enter) ? new PadKeyboard(screen, field) : null;
         if (screen == Screen.Setup && field == MainMenu.SeedIndex)
             matchOptions.BeginMapSeedEdit();
         textCaret = textAnchor = EditedText.Length;
         caretBlinkStart = Stopwatch.GetTimestamp();
+    }
+
+    private void EndTextEdit()
+    {
+        editedField = -1;
+        draggingText = false;
+        padKeyboard = null;
+    }
+
+    private void FinishTextEdit(bool tab = false)
+    {
+        selected = screen == Screen.Network ? NextNetworkField(tab) :
+            screen == Screen.BotOptions ? editedField + MainMenu.BotFieldsPerRow(matchOptions) :
+            MainMenu.LocalName(editedField) ? MainMenu.NextSetupIndex(editedField, 1, matchOptions) :
+            editedField == MainMenu.SeedIndex && tab ? MainMenu.GenerateIndex : MainMenu.StartIndex;
+        EndTextEdit();
+        showKeyboardFocus = true;
+    }
+
+    private void UpdatePadKeyboard()
+    {
+        showKeyboardFocus = true;
+        if (PadStep != Point.Zero) padKeyboard.Move(PadStep);
+        Buttons pressed = pad.Down & ~previousPad.Down;
+        string key = (pressed & Buttons.Start) != 0 ? PadKeyboard.Done :
+            (pressed & Buttons.X) != 0 ? PadKeyboard.Delete :
+            (pressed & Buttons.A) != 0 ? padKeyboard.Selected : null;
+        if (key == null) return;
+
+        int start = Math.Min(textCaret, textAnchor), end = Math.Max(textCaret, textAnchor);
+        switch (key)
+        {
+            case PadKeyboard.Done: FinishTextEdit(); break;
+            case PadKeyboard.Shift: padKeyboard.ToggleCase(); break;
+            case PadKeyboard.Clear: ReplaceText(0, EditedText.Length, ""); break;
+            case PadKeyboard.Delete: Backspace(start, end); break;
+            default: InsertText(key == PadKeyboard.Space ? " " : key, start, end); break;
+        }
+        audio.Play(GameSound.Button);
     }
 
     private void UpdateTextCaret(KeyboardState keyboard)
@@ -978,16 +1028,19 @@ public partial class Utopic : Game
         if (!IsActive || editedField < 0 || ClipboardModifierHeld(Keyboard.GetState()))
             return;
 
+        padKeyboard = null;
         int start = Math.Min(textCaret, textAnchor);
         int end = Math.Max(textCaret, textAnchor);
         char character = input.Character;
-        if (character == '\b')
-        {
-            if (start == end) start = Math.Max(0, start - 1);
-            ReplaceText(start, end, "");
-        }
+        if (character == '\b') Backspace(start, end);
         else
             InsertText(character.ToString(), start, end);
+    }
+
+    private void Backspace(int start, int end)
+    {
+        if (start == end) start = Math.Max(0, start - 1);
+        ReplaceText(start, end, "");
     }
 
     private void UpdateStepper(KeyboardState keyboard, TimeSpan now, AudioChannel? volume = null)
@@ -1021,7 +1074,7 @@ public partial class Utopic : Game
     {
         heldStepper = null;
         if (!TryStep(direction, volume)) return;
-        if (!mouse && !volume.HasValue) HighlightTriggerStep(direction, now);
+        if (!mouse) HighlightTriggerStep(direction, now);
         audio.Play(GameSound.Button);
         heldStepper = (selected, direction, mouse);
         nextStep = now + HoldDelay;
@@ -1148,12 +1201,8 @@ public partial class Utopic : Game
         return false;
     }
 
-    private bool PadAdjustsVolume => screen == Screen.Settings &&
-        MainMenu.VolumeControl(mainMenu.Actions(screen)[selected]).HasValue;
-
-    private int PadAdjustment(PadInput input) => screen is Screen.Setup or Screen.BotOptions
-        ? input.TriggerAdjustment
-        : input.MenuAdjustment(faceButtons: PadAdjustsVolume, triggers: screen != Screen.Settings);
+    private int PadAdjustment(PadInput input) =>
+        screen == Screen.Lobby ? input.LobbyAdjustment : input.TriggerAdjustment;
 
     private int AdjustmentPressed(KeyboardState keyboard)
     {
@@ -1180,8 +1229,7 @@ public partial class Utopic : Game
         heldStepper = null;
         triggerHighlight = null;
         draggedSlider = -1;
-        draggingText = false;
-        editedField = -1;
+        EndTextEdit();
         if (next == Screen.Match && screen != Screen.Paused && network == null)
         {
             matchTime = TimeSpan.Zero;
@@ -1448,7 +1496,10 @@ public partial class Utopic : Game
             else if (screen == Screen.MatchResults)
                 mainMenu.DrawMatchResults(spriteBatch, width, pointer, focus, matchResults);
             else
-                mainMenu.Draw(spriteBatch, screen, pointer, focus, graphics.IsFullScreen, audio, guidePage, network);
+                mainMenu.Draw(spriteBatch, screen, pointer, focus, pressedDirection, graphics.IsFullScreen, audio, guidePage, network);
+            if (padKeyboard != null)
+                mainMenu.DrawPadKeyboard(spriteBatch,
+                    MainMenu.PadKeyboardBounds(screen, width, editedField, matchOptions, padKeyboard), padKeyboard);
             spriteBatch.End();
             if (homeScene)
                 GraphicsDevice.ScissorRectangle = previousScissor;

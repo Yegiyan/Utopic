@@ -381,7 +381,7 @@ internal sealed partial class MainMenu
         return (panel, back);
     }
 
-    private void DrawMenuControls(SpriteBatch batch, Screen screen, int width, Vector2 pointer, int focus,
+    private void DrawMenuControls(SpriteBatch batch, Screen screen, int width, Vector2 pointer, int focus, int pressedDirection,
         bool fullscreen, GameAudio audio, MenuAction guidePage, NetworkSession network)
     {
         bool? networkHost = network?.IsHost;
@@ -417,7 +417,7 @@ internal sealed partial class MainMenu
             if (detailPage == Screen.Play)
                 DrawPlay(batch, panel, onMenu ? -1 : highlighted);
             else if (detailPage == Screen.Settings)
-                DrawSettings(batch, panel, fullscreen, audio, onMenu ? -1 : highlighted);
+                DrawSettings(batch, panel, fullscreen, audio, onMenu ? -1 : highlighted, pressedDirection != 0);
             else if (detailPage == Screen.HowToPlay)
                 DrawGuide(batch, panel, guidePage, onMenu ? -1 : highlighted);
             else

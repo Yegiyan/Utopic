@@ -13,6 +13,7 @@ internal sealed class MapLife
 
     internal static readonly Rectangle PirateSprite = new(193, 26, 23, 23);
     internal const int CloudScale = 2;
+    private const float CloudSize = 51;
     private const float WeatherSpeedChangeLength = 240f;
     private const double PirateRespawnDelay = 5;
 
@@ -50,7 +51,7 @@ internal sealed class MapLife
             Kind.Fish => 34,
             Kind.Pirate => 24.75f,
             Kind.Hurricane => 63,
-            _ => 51
+            _ => CloudSize
         };
         // Scale the art independently of movement and interaction radii.
         public float SpriteSize => BaseSpriteSize * SizeScale * (Kind switch
@@ -60,6 +61,8 @@ internal sealed class MapLife
             _ => 1f
         });
         public int Radius => (int)MathF.Ceiling((Kind == Kind.Pirate ? 12 : BaseSpriteSize / 2f) * SizeScale);
+        // All weather follows the same course regardless of its damage radius.
+        public int TravelRadius => AtSea ? Radius : (int)MathF.Ceiling(CloudSize / 2f * SizeScale);
     }
 
     private readonly Func<Vector2, int, bool> openWater;
@@ -132,7 +135,7 @@ internal sealed class MapLife
     private void Spawn(Actor actor)
     {
         actor.ProjectedPath = null;
-        int r = actor.Radius;
+        int r = actor.TravelRadius;
         actor.Age = 0;
         actor.Phase = Range(0, MathF.Tau);
         actor.Spawned = true;
@@ -223,7 +226,7 @@ internal sealed class MapLife
                 sea.X + (actor.Position.X - previous.X) * sea.Width / previous.Width,
                 sea.Y + (actor.Position.Y - previous.Y) * sea.Height / previous.Height);
             if (actor.Destroyed) continue;
-            if (!actor.Spawned || !WithinTravelBounds(actor.Position, actor.Radius) ||
+            if (!actor.Spawned || !WithinTravelBounds(actor.Position, actor.TravelRadius) ||
                 (actor.AtSea && !openWater(actor.Position, actor.Radius)))
                 Spawn(actor);
             else if (!actor.AtSea)
@@ -245,9 +248,7 @@ internal sealed class MapLife
     {
         Kind.Fish => 12,
         Kind.Pirate => 25,
-        Kind.Rain => 19,
-        Kind.Storm => 38,
-        _ => 50
+        _ => 19
     };
 
     private static Vector2 Direction(float heading) => new(MathF.Cos(heading), MathF.Sin(heading));
@@ -320,7 +321,7 @@ internal sealed class MapLife
             for (float t = arrival + step / 2; t < horizon; t += step)
             {
                 Vector2 position = actor.WeatherOrigin + WeatherOffset(actor, actor.Age + t);
-                if (!WithinTravelBounds(position, actor.Radius)) break;
+                if (!WithinTravelBounds(position, actor.TravelRadius)) break;
                 if (Vector2.DistanceSquared(center, position) <= reach * reach) seconds += step;
             }
         }
@@ -359,7 +360,7 @@ internal sealed class MapLife
         float age = actor.Age;
         var path = new List<PathPoint> { new(position, age) };
         const float step = 1f / 60f;
-        int radius = actor.Radius;
+        int radius = actor.TravelRadius;
         float travelBudget = sea.Width + sea.Height + 4 * radius;
         // Allow for the approach, loop, turn, and speed variation before the final leg.
         if (!actor.AtSea)
@@ -400,7 +401,7 @@ internal sealed class MapLife
 
             actor.Age += seconds;
             Vector2 next = NextPosition(actor, actor.Position, actor.Age, seconds);
-            if (!WithinTravelBounds(next, actor.Radius))
+            if (!WithinTravelBounds(next, actor.TravelRadius))
             {
                 if (!actor.AtSea)
                     actor.Kind = NextWeather();

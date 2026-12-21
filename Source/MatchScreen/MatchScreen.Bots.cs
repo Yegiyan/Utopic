@@ -81,7 +81,8 @@ internal sealed partial class MatchScreen
                 var turn = new BotGovernor.Situation(round, roundCount - round + 1, (float)remaining.TotalSeconds,
                     (float)roundLength.TotalSeconds, FreeDock(island).HasValue,
                     life.Actors.Any(a => a.Kind == MapLife.Kind.Fish),
-                    life.Actors.Any(a => a.Kind == MapLife.Kind.Pirate), rivalFishers);
+                    life.Actors.Any(a => a.Kind == MapLife.Kind.Pirate), rivalFishers,
+                    WeatherEnabled: life.Actors.Any(a => !a.AtSea));
                 Vector2 Center(Point cell) => IslandCellCenter(island, cell);
                 float Rain(Point cell)
                 {

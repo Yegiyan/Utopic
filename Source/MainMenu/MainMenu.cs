@@ -732,7 +732,7 @@ internal sealed partial class MainMenu(Texture2D atlas, ClassicMap classicMap, S
         batch.DrawString(smallFont, version, corner - smallFont.MeasureString(version), Muted);
     }
 
-    public void Draw(SpriteBatch batch, Screen screen, Vector2 pointer, int focus, bool fullscreen,
+    public void Draw(SpriteBatch batch, Screen screen, Vector2 pointer, int focus, int pressedDirection, bool fullscreen,
         GameAudio audio, MenuAction guidePage, NetworkSession network = null)
     {
         int width = Layout.Width;
@@ -742,7 +742,7 @@ internal sealed partial class MainMenu(Texture2D atlas, ClassicMap classicMap, S
                 batch.Draw(pixel, HomePanel(width), MatchScreen.Background * 0.72f);
             else
                 DrawHome(batch, HomePanel(width), MenuColumn(width));
-            DrawMenuControls(batch, screen, width, pointer, focus, fullscreen, audio, guidePage, network);
+            DrawMenuControls(batch, screen, width, pointer, focus, pressedDirection, fullscreen, audio, guidePage, network);
             if (MenuRoot == Screen.Menu)
                 DrawVersion(batch, width);
             return;

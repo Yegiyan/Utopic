@@ -73,8 +73,8 @@ public partial class Utopic
         _ => MatchOptions.MaxPlayerNameLength
     };
 
-    private int NextNetworkField(KeyboardState keyboard) =>
-        editedField == MainMenu.NetworkAddress && Pressed(keyboard, Keys.Enter) &&
+    private int NextNetworkField(bool tab) =>
+        editedField == MainMenu.NetworkAddress && !tab &&
         NetworkInvite.TryParse(networkAddress, networkCode, out _) ? MainMenu.JoinGame : editedField + 1;
 
     private void SetNetworkText(int field, string text)
@@ -114,7 +114,7 @@ public partial class Utopic
         }
         int hovered = MainMenu.HitNetwork(width, pointer);
         if (hovered >= 0 && (clicked || moved)) selected = hovered;
-        if (clicked && hovered < 0) { editedField = -1; return; }
+        if (clicked && hovered < 0) { EndTextEdit(); return; }
         if (!clicked)
         {
             MoveSelection(keyboard, MainMenu.NetworkBack + 1, width);
@@ -133,7 +133,7 @@ public partial class Utopic
         }
         else if (selected == MainMenu.JoinGame)
         {
-            editedField = -1;
+            EndTextEdit();
             if (!NetworkInvite.TryParse(networkAddress, networkCode, out var invite))
             {
                 networkStatus = "ENTER A HOST ADDRESS AND INVITE CODE";

@@ -19,7 +19,7 @@ internal sealed partial class MatchScreen
         foreach (var player in simulationPlayers)
         {
             // The local player already has a live cursor. Never draw its delayed echo.
-            if (player.Island == players[0].Island) continue;
+            if (player.Island < 0 || player.Island == players[0].Island) continue;
             Vector2? cursor = player.SelectedBoat?.Position ?? player.Pointer;
             if (cursor is Vector2 position && sea.Contains(position))
                 DrawCursor(batch, position, IslandColor(player.Island), renderScale);

@@ -26,15 +26,9 @@ internal readonly struct PadInput
     public bool Back => (Down & Buttons.Back) != 0;
     public int TriggerAdjustment => Direction(Down, Buttons.LeftTrigger, Buttons.RightTrigger);
     public int TabPressedSince(PadInput previous) =>
-        Direction(Down & ~previous.Down, Buttons.LeftTrigger, Buttons.RightTrigger);
-
-    public int MenuAdjustment(bool faceButtons, bool triggers)
-    {
-        Buttons decrease = Buttons.LeftShoulder, increase = Buttons.RightShoulder;
-        if (faceButtons) { decrease |= Buttons.B; increase |= Buttons.A; }
-        if (triggers) { decrease |= Buttons.LeftTrigger; increase |= Buttons.RightTrigger; }
-        return Direction(Down, decrease, increase);
-    }
+        Direction(Down & ~previous.Down, Buttons.LeftShoulder, Buttons.RightShoulder);
+    public int LobbyAdjustment => Direction(Down, Buttons.LeftShoulder | Buttons.LeftTrigger,
+        Buttons.RightShoulder | Buttons.RightTrigger);
 
     private static int Direction(Buttons buttons, Buttons negative, Buttons positive) =>
         ((buttons & positive) != 0 ? 1 : 0) - ((buttons & negative) != 0 ? 1 : 0);

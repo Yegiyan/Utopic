@@ -102,7 +102,7 @@ internal sealed partial class MainMenu
         return false;
     }
 
-    private void DrawSettings(SpriteBatch batch, Rectangle panel, bool fullscreen, GameAudio audio, int highlighted)
+    private void DrawSettings(SpriteBatch batch, Rectangle panel, bool fullscreen, GameAudio audio, int highlighted, bool adjusting)
     {
         var actions = Actions(Screen.Settings);
         for (int i = 0; i < actions.Length - 1; i++)
@@ -118,7 +118,7 @@ internal sealed partial class MainMenu
                 DrawControl(batch, panel, row, i, active, opacity);
             else if (VolumeControl(action) is { } control)
                 DrawHomeSlider(batch, row, control.Label, audio[control.Channel] / 100f,
-                    $"{audio[control.Channel]}%", active);
+                    $"{audio[control.Channel]}%", active, pressed: active && adjusting);
             else if (action == MenuAction.Resolution)
                 DrawResolution(batch, row, active || ResolutionOpen);
             else if (ResolutionOpen) continue;

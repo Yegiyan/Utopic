@@ -373,8 +373,8 @@ internal sealed partial class MatchScreen
 
         public void DrawKeyboardCursor(SpriteBatch batch, Vector2 cursor, float renderScale)
         {
-            if (match.Finished || SelectedBoat != null || Wheel.HasKeyboardChoice) return;
-            match.DrawCursor(batch, cursor, Observing ? Color.White : IslandColor(Island), renderScale);
+            if (Observing || match.Finished || SelectedBoat != null || Wheel.HasKeyboardChoice) return;
+            match.DrawCursor(batch, cursor, IslandColor(Island), renderScale);
         }
 
         public void DrawDockTooltip(SpriteBatch batch)

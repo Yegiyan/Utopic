@@ -8,7 +8,7 @@ namespace Utopic;
 internal sealed partial class BotGovernor
 {
     public readonly record struct Situation(int Round, int RoundsLeft, float SecondsLeft, float RoundLength,
-        bool DockFree, bool FishAvailable, bool Pirates, int RivalFishers)
+        bool DockFree, bool FishAvailable, bool Pirates, int RivalFishers, bool WeatherEnabled = true)
     {
         public bool Final => RoundsLeft == 1;
         public bool Urgent => Final && SecondsLeft <= 8;
@@ -246,32 +246,43 @@ internal sealed partial class BotGovernor
         }
         if (kind == UnitKind.Fort) return empty.MaxBy(p => Coverage(p) + (p == fortSite ? 1 : 0));
 
+        bool crop = kind == UnitKind.Crop;
+        bool spreadOut = !crop && turn.WeatherEnabled;
+        float stormRisk = 2.5f + Caution + (home.Rules.HasFlag(MatchRule.HurricaneSeason) ? 2 : 0);
         float best = float.NegativeInfinity, second = float.NegativeInfinity;
         Point selected = default;
         foreach (Point site in empty)
         {
             float value = random.NextSingle() - travel(site) * (turn.Urgent ? 10 : 0.5f);
-            bool crop = kind == UnitKind.Crop;
             if (crop) value += rain[site] * 12;
             if (!turn.Final && !hasFort && site == fortSite && empty.Length > 1) value -= 15;
-            if (!crop && (home.Protected(site) || !hasFort && fortSite is Point fort && Distance(site, fort) <= radius))
-                value += Layout == TownPlan.Compact ? 14 : 8;
+            float exposure = 0, neighborhood = 0;
             foreach (var (cell, neighbor) in home.Buildings)
             {
-                if (Distance(cell, site) != 1 || neighbor.Kind == UnitKind.Rebel) continue;
+                if (neighbor.Kind == UnitKind.Rebel) continue;
+                // One storm can damage buildings roughly three tiles apart in the same tick.
+                if (spreadOut && neighbor.Kind is not (UnitKind.Crop or UnitKind.Fort))
+                {
+                    int dx = site.X - cell.X, dy = site.Y - cell.Y;
+                    exposure += Math.Max(0, 1 - (dx * dx + dy * dy) / 10f);
+                }
+                if (Distance(cell, site) != 1) continue;
                 bool same = neighbor.Kind == kind;
                 bool industrialEdge = (neighbor.Kind == UnitKind.Factory) != (kind == UnitKind.Factory);
-                value += Layout switch
+                neighborhood += Layout switch
                 {
                     TownPlan.Rows => same && cell.Y == site.Y ? 6 : same ? 1 : 0,
                     TownPlan.Districts => industrialEdge ? -5 : same ? 5 : 1,
                     TownPlan.Scattered when !crop && neighbor.Kind != UnitKind.Crop => -5,
                     _ => same ? 3 : 1
                 };
-                if (kind is UnitKind.School or UnitKind.Hospital && neighbor.Kind == UnitKind.House) value += 4;
-                if (!crop && home.Rules.HasFlag(MatchRule.HurricaneSeason) && neighbor.Kind != UnitKind.Crop)
-                    value -= 3 * Caution;
+                if (kind is UnitKind.School or UnitKind.Hospital && neighbor.Kind == UnitKind.House) neighborhood += 4;
             }
+            // Keep pairs and small neighborhoods, but discount crowded sites even around a planned fort.
+            if (!crop && (home.Protected(site) || !hasFort && fortSite is Point fort && Distance(site, fort) <= radius))
+                neighborhood += Layout == TownPlan.Compact ? 14 : 8;
+            value += neighborhood > 0 ? neighborhood / (1 + 0.25f * exposure) : neighborhood;
+            value -= stormRisk * Math.Max(0, exposure - 0.5f);
             if (value > best)
             {
                 if (float.IsFinite(best)) (alternative, second) = (selected, best);

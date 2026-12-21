@@ -1053,15 +1053,16 @@ internal sealed partial class MatchScreen : IDisposable
 
     private void DrawFortProtectionOverlay(SpriteBatch batch, TimeSpan now)
     {
-        if (Finished) return;
+        bool showAllForts = Array.Exists(players, viewer => viewer.Details);
+        if (Finished && !showAllForts) return;
 
         for (int island = 0; island < islands.Length; island++)
         {
             var buildings = settlements[island].Buildings;
             var player = islandPlayers[island];
-            bool selecting = player?.IsSelectingBuildCells == true;
+            bool selecting = !Finished && player?.IsSelectingBuildCells == true;
             var forts = buildings.Where(pair => pair.Value.Kind == UnitKind.Fort).Select(pair => pair.Key);
-            if (selecting || ShouldShowIslandDetails(island))
+            if (selecting || showAllForts)
             {
                 if (selecting && player.BuildPreview(now) == UnitKind.Fort)
                     forts = forts.Concat(player.BuildCellPreview(UnitKind.Fort).TakeWhile(cell => cell.Affordable).Select(cell => cell.Cell));
