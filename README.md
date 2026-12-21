@@ -10,9 +10,9 @@ Each round, your island earns points for food, housing, economic output, schools
 
 | ![Utopic main menu](https://i.imgur.com/7NBhOyi.png) | ![Utopic match setup menu](https://i.imgur.com/SDIqBHE.png) |
 | :---: | :---: |
-| **Main menu** | **Match setup menu** |
+| **Main Menu** | **Match Setup** |
 | ![Utopic network waiting lobby](https://i.imgur.com/RLFj0GX.png) | ![Utopic gameplay](https://i.imgur.com/sn7cAW0.png) |
-| **Network waiting lobby** | **Gameplay** |
+| **Network Lobby** | **Gameplay** |
 
 ## Ways to play
 
