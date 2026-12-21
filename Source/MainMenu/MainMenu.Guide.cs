@@ -78,13 +78,14 @@ internal sealed partial class MainMenu
         string select = ControllerBindings.Hint(PadAction.Select);
 
         Line(94, "LOCAL PLAY", true);
-        Line(118, "Left stick or D-pad to navigate");
-        Line(136, "LB / LT decrease, RB / RT increase");
-        Line(154, "A to select, B to go back");
-        Line(172, "START to launch or resume");
-        Line(190, $"{ControllerBindings.Hint(PadAction.Pause)} to pause");
+        Line(116, "Left stick or D-pad to navigate");
+        Line(132, "LT to decrease, RT to increase");
+        Line(148, "A to select, B to focus Back");
+        Line(164, "A or B on Back to return");
+        Line(180, "START to launch or resume");
+        Line(196, $"{ControllerBindings.Hint(PadAction.Pause)} to pause");
 
-        Line(210, "BUILD", true);
+        Line(214, "BUILD", true);
         Line(236, $"Tap {select} on land or hold and drag");
         Line(256, "Use movement controls to choose");
         Line(276, $"{select} to buy, {ControllerBindings.Hint(PadAction.Cancel)} to cancel");

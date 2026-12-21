@@ -49,6 +49,7 @@ public partial class Utopic : Game
     private long caretBlinkStart;
     private const int MaxSeedLength = 16;
     private (int Index, int Direction, bool Mouse)? heldStepper;
+    private (int Index, int Direction, TimeSpan Until)? triggerHighlight;
     private TimeSpan nextStep;
     private static readonly TimeSpan HoldDelay = TimeSpan.FromMilliseconds(350);
     private static readonly TimeSpan RepeatInterval = TimeSpan.FromMilliseconds(65);
@@ -142,6 +143,7 @@ public partial class Utopic : Game
         pad = input;
         bool gamePadBackPressed = screen != Screen.Match && pad.Back && !previousPad.Back;
         bool startPressed = pad.Start && !previousPad.Start;
+        bool hadMenuFocus = showKeyboardFocus;
         if (active && pad.Active) showKeyboardFocus = true;
         if (MainMenu.UsesMenuControls(screen))
             mainMenu.AdvanceMenu(gameTime.ElapsedGameTime, active &&
@@ -207,9 +209,10 @@ public partial class Utopic : Game
             }
 
             // While a wheel is open, each player handles their own cancel key.
+            bool menuCancel = screen != Screen.Match && MenuPressed(Keys.Escape) && !PadAdjustsVolume;
             bool backPressed = screen == Screen.Match
                 ? !matchScreen.BuildWheelOpen && (PadPressed(PadAction.Pause) || ActionPressed(keyboard, GameAction.Pause))
-                : KeyboardPressed(keyboard, Keys.Escape) || MenuPressed(Keys.Escape) && !PadAdjustsValue();
+                : KeyboardPressed(keyboard, Keys.Escape) || menuCancel;
             if (screen == Screen.Match && network == null && matchOptions.Multiplayer && ControllerDisconnected())
             {
                 matchScreen.CancelBuildDrag();
@@ -219,6 +222,15 @@ public partial class Utopic : Game
             else if (gamePadBackPressed || backPressed || (startPressed && screen == Screen.Paused))
             {
                 if (screen == Screen.Setup && mainMenu.PlayerListOpen) mainMenu.ClosePlayerList();
+                // B can confirm Back only if it was already highlighted before this press.
+                else if (menuCancel && !gamePadBackPressed && editedField < 0 && SetupBackIndex is int back &&
+                    (!hadMenuFocus || selected != back))
+                {
+                    selected = back;
+                    heldStepper = null;
+                    draggedSlider = -1;
+                    audio.Play(GameSound.Button);
+                }
                 else HandleBack(gamePadBackPressed);
             }
             else if (startPressed && screen == Screen.Setup && editedField < 0 && !mainMenu.PlayerListOpen)
@@ -259,6 +271,11 @@ public partial class Utopic : Game
         if (volumeChanged && (screen != Screen.Settings || draggedSlider < 0 && heldStepper == null))
             SaveSettings();
 
+        // Keep short taps visible, but never carry a held trigger onto a different control.
+        if (triggerHighlight is { } highlight && (!active || !showKeyboardFocus || selected != highlight.Index ||
+            gameTime.TotalGameTime >= highlight.Until && pad.TriggerAdjustment != highlight.Direction))
+            triggerHighlight = null;
+
         previousKeyboard = keyboard;
         previousMouse = mouse;
         previousPad = pad;
@@ -275,6 +292,15 @@ public partial class Utopic : Game
         historySelection = -1;
         Show(Screen.MatchResults);
     }
+
+    private int? SetupBackIndex => screen switch
+    {
+        Screen.Setup => MainMenu.BackIndex,
+        Screen.BotOptions => MainMenu.BotBackIndex(matchOptions),
+        Screen.Mutators => matchOptions.Mutators.Length,
+        Screen.Network => MainMenu.NetworkBack,
+        _ => null
+    };
 
     private void HandleBack(bool gamePadBackPressed)
     {
@@ -410,7 +436,7 @@ public partial class Utopic : Game
         }
         if (screen == Screen.BotOptions)
         {
-            UpdateBotOptions(keyboard, width, pointer, clicked, moved);
+            UpdateBotOptions(keyboard, width, pointer, clicked, moved, now);
             return;
         }
         if (screen == Screen.Mutators)
@@ -681,13 +707,18 @@ public partial class Utopic : Game
         MoveSelection(keyboard, MainMenu.StartIndex + 1, width);
         if (selected >= MainMenu.FirstLocalField)
         {
-            bool confirm = Pressed(keyboard, Keys.Enter) || Pressed(keyboard, Keys.Space);
+            bool confirm = KeyboardConfirm(keyboard) || MenuPressed(Keys.Enter) &&
+                (MainMenu.LocalFace(selected) || MainMenu.LocalName(selected) || MainMenu.LocalDropdown(selected));
             int change = AdjustmentPressed(keyboard);
             if (MainMenu.LocalName(selected))
             {
                 if (confirm) BeginTextEdit(selected);
             }
-            else if (change != 0) ChangeLocalInput(change);
+            else if (change != 0)
+            {
+                ChangeLocalInput(change);
+                HighlightTriggerStep(change, now);
+            }
             else if (confirm) ChangeLocalInput(1);
         }
         else if (selected < MatchOptions.TotalCount)
@@ -785,7 +816,7 @@ public partial class Utopic : Game
         audio.Play(GameSound.Button);
     }
 
-    private void UpdateBotOptions(KeyboardState keyboard, int width, Vector2 pointer, bool clicked, bool moved)
+    private void UpdateBotOptions(KeyboardState keyboard, int width, Vector2 pointer, bool clicked, bool moved, TimeSpan now)
     {
         var (row, direction) = MainMenu.HitTestBots(width, pointer, matchOptions);
         if (row >= 0 && (moved || clicked)) selected = row;
@@ -798,11 +829,17 @@ public partial class Utopic : Game
         else
         {
             MoveSelection(keyboard, back + 1, width);
-            bool activate = Pressed(keyboard, Keys.Enter) || Pressed(keyboard, Keys.Space);
-            if ((selected == back || MainMenu.IsBotSeed(selected, matchOptions)) && !activate) return;
-            direction = AdjustmentPressed(keyboard);
-            if (direction == 0 && activate) direction = 1;
-            if (direction == 0) return;
+            if (selected == back || MainMenu.IsBotSeed(selected, matchOptions))
+            {
+                if (!KeyboardConfirm(keyboard) && !MenuPressed(Keys.Enter)) return;
+            }
+            else
+            {
+                direction = AdjustmentPressed(keyboard);
+                if (direction == 0 && KeyboardConfirm(keyboard)) direction = 1;
+                if (direction == 0) return;
+                HighlightTriggerStep(direction, now);
+            }
         }
         if (selected == back)
         {
@@ -974,10 +1011,17 @@ public partial class Utopic : Game
         return true;
     }
 
+    private void HighlightTriggerStep(int direction, TimeSpan now)
+    {
+        if (pad.TriggerAdjustment == direction && previousPad.TriggerAdjustment != direction)
+            triggerHighlight = (selected, direction, now + TimeSpan.FromMilliseconds(120));
+    }
+
     private void BeginStep(int direction, TimeSpan now, AudioChannel? volume = null, bool mouse = false)
     {
         heldStepper = null;
         if (!TryStep(direction, volume)) return;
+        if (!mouse && !volume.HasValue) HighlightTriggerStep(direction, now);
         audio.Play(GameSound.Button);
         heldStepper = (selected, direction, mouse);
         nextStep = now + HoldDelay;
@@ -1048,6 +1092,9 @@ public partial class Utopic : Game
     private bool KeyboardPressed(KeyboardState keyboard, Keys key) =>
         GameBindings.IsDown(keyboard, key) && !GameBindings.IsDown(previousKeyboard, key);
 
+    private bool KeyboardConfirm(KeyboardState keyboard) =>
+        KeyboardPressed(keyboard, Keys.Enter) || KeyboardPressed(keyboard, Keys.Space);
+
     private bool MenuPressed(Keys key) => pad.MenuHeld(key) && !previousPad.MenuHeld(key);
 
     private bool Pressed(KeyboardState keyboard, Keys key) => KeyboardPressed(keyboard, key) || MenuPressed(key);
@@ -1101,27 +1148,23 @@ public partial class Utopic : Game
         return false;
     }
 
-    // B still cancels dialogs, edits and ordinary menu buttons.
-    private bool PadAdjustsValue() => editedField < 0 && screen switch
-    {
-        Screen.Setup => !mainMenu.PlayerListOpen && (selected < MatchOptions.TotalCount ||
-            selected >= MainMenu.FirstLocalField && !MainMenu.LocalName(selected) && !MainMenu.LocalDropdown(selected)),
-        Screen.BotOptions => selected != MainMenu.BotBackIndex(matchOptions) && !MainMenu.IsBotSeed(selected, matchOptions),
-        Screen.Settings => MainMenu.VolumeControl(mainMenu.Actions(screen)[selected]).HasValue,
-        _ => false
-    };
+    private bool PadAdjustsVolume => screen == Screen.Settings &&
+        MainMenu.VolumeControl(mainMenu.Actions(screen)[selected]).HasValue;
+
+    private int PadAdjustment(PadInput input) => screen is Screen.Setup or Screen.BotOptions
+        ? input.TriggerAdjustment
+        : input.MenuAdjustment(faceButtons: PadAdjustsVolume, triggers: screen != Screen.Settings);
 
     private int AdjustmentPressed(KeyboardState keyboard)
     {
         if (KeyboardPressed(keyboard, Keys.Left) || KeyboardPressed(keyboard, Keys.A)) return -1;
         if (KeyboardPressed(keyboard, Keys.Right) || KeyboardPressed(keyboard, Keys.D)) return 1;
-        bool faceButtons = PadAdjustsValue(), triggers = screen != Screen.Settings;
-        int change = pad.MenuAdjustment(faceButtons, triggers);
-        return change != previousPad.MenuAdjustment(faceButtons, triggers) ? change : 0;
+        int change = PadAdjustment(pad);
+        return change != PadAdjustment(previousPad) ? change : 0;
     }
 
     private bool IsStepHeld(KeyboardState keyboard, int direction, bool volume) =>
-        pad.MenuAdjustment(faceButtons: true, triggers: !volume) == direction || !volume && (direction < 0
+        PadAdjustment(pad) == direction || !volume && (direction < 0
             ? keyboard.IsKeyDown(Keys.Left) || keyboard.IsKeyDown(Keys.A)
             : keyboard.IsKeyDown(Keys.Right) || keyboard.IsKeyDown(Keys.D));
 
@@ -1135,6 +1178,7 @@ public partial class Utopic : Game
         else if (screen is Screen.MatchResults or Screen.Replay)
             audio.StopAll(GameSound.Button);
         heldStepper = null;
+        triggerHighlight = null;
         draggedSlider = -1;
         draggingText = false;
         editedField = -1;
@@ -1377,6 +1421,7 @@ public partial class Utopic : Game
             else
                 spriteBatch.Begin(samplerState: SamplerState.PointClamp, transformMatrix: layout.Transform);
             int focus = IsActive && showKeyboardFocus ? selected : -1;
+            int pressedDirection = triggerHighlight is { } highlight && highlight.Index == focus ? highlight.Direction : 0;
             Vector2 pointer = focus < 0 && layoutPointer.HasValue ? layoutPointer.Value : new Vector2(-1000);
             if (screen == Screen.Network)
                 mainMenu.DrawNetwork(spriteBatch, width, pointer, focus, editedField, textCaret, textAnchor,
@@ -1387,13 +1432,13 @@ public partial class Utopic : Game
                     network, networkStatus);
             else if (screen == Screen.Setup)
             {
-                mainMenu.DrawSetup(spriteBatch, matchScreen, width, pointer, focus, matchOptions, editedField, textCaret,
+                mainMenu.DrawSetup(spriteBatch, matchScreen, width, pointer, focus, pressedDirection, matchOptions, editedField, textCaret,
                     textAnchor, IsActive && TextCaretVisible, (float)gameTime.TotalGameTime.TotalSeconds, pads);
             }
             else if (screen == Screen.Mutators)
                 mainMenu.DrawMutators(spriteBatch, width, pointer, focus, matchOptions, (float)gameTime.TotalGameTime.TotalSeconds);
             else if (screen == Screen.BotOptions)
-                mainMenu.DrawBotOptions(spriteBatch, width, pointer, focus, matchOptions, editedField, textCaret,
+                mainMenu.DrawBotOptions(spriteBatch, width, pointer, focus, pressedDirection, matchOptions, editedField, textCaret,
                     textAnchor, IsActive && TextCaretVisible, (float)gameTime.TotalGameTime.TotalSeconds);
             else if (screen == Screen.MatchHistory)
                 mainMenu.DrawHistory(spriteBatch, matchScreen, width, pointer, focus, history, historySelection,

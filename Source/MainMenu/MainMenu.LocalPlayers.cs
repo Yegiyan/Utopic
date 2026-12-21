@@ -143,13 +143,13 @@ internal sealed partial class MainMenu
     private static Rectangle FaceBounds(Rectangle name) =>
         new(name.Left - 6 - FaceSize, name.Center.Y - FaceSize / 2 - 3, FaceSize, FaceSize);
 
-    private void DrawPlayerFace(SpriteBatch batch, Rectangle name, Color tint, LocalRole role, bool active)
+    private void DrawPlayerFace(SpriteBatch batch, Rectangle name, Color tint, LocalRole role, bool active, bool pressed = false)
     {
         Rectangle face = FaceBounds(name);
         void Block(int left, int top, int w, int h, Color color) =>
             batch.Draw(pixel, new Rectangle(face.X + left, face.Y + top, w, h), color);
 
-        batch.Draw(pixel, face, active ? Text : role == LocalRole.Off ? HomeEdge : tint);
+        batch.Draw(pixel, face, pressed ? VictoryGold : active ? Text : role == LocalRole.Off ? HomeEdge : tint);
         Block(2, 2, FaceSize - 4, FaceSize - 4, active ? new Color(51, 80, 156) : PanelFill);
         if (role == LocalRole.Player)
         {
@@ -187,7 +187,7 @@ internal sealed partial class MainMenu
     }
 
     private void DrawLocalPlayers(SpriteBatch batch, int width, MatchOptions options, Vector2 pointer,
-        int focus, int editing, int caret, int anchor, bool showCaret, PadInput[] pads)
+        int focus, int pressedDirection, int editing, int caret, int anchor, bool showCaret, PadInput[] pads)
     {
         int highlight = PlayerListOpen ? FirstLocalField + listPlayer * FieldsPerPlayer + 2 :
             focus >= 0 ? focus : HitTestPlayers(width, pointer, options).Index;
@@ -200,7 +200,7 @@ internal sealed partial class MainMenu
             Color tint = role == LocalRole.Off ? Muted : role == LocalRole.Observer ? HomeAccent :
                 options.RandomAt(id) ? VictoryGold : MatchScreen.IslandColor(id);
             int y = name.Center.Y - 10;
-            DrawPlayerFace(batch, name, tint, role, highlight == index);
+            DrawPlayerFace(batch, name, tint, role, highlight == index, focus == index && pressedDirection != 0);
             if (role == LocalRole.Off)
             {
                 bool enabled = options.CanChangeRole(p);
@@ -237,8 +237,9 @@ internal sealed partial class MainMenu
                     edit ? options.PlayerName(p) : options.DisplayPlayerName(p), edit ? caret : -1, anchor, showCaret);
             }
             if (highlight == index + 3) batch.Draw(pixel, island, new Color(51, 80, 156));
-            DrawStepper(batch, new Rectangle(island.Left, island.Top, island.Height, island.Height), '<', pointer, arrowStep: 2);
-            DrawStepper(batch, new Rectangle(island.Right - island.Height, island.Top, island.Height, island.Height), '>', pointer, arrowStep: 2);
+            DrawSteppers(batch, new Rectangle(island.Left, island.Top, island.Height, island.Height),
+                new Rectangle(island.Right - island.Height, island.Top, island.Height, island.Height),
+                pointer, focus == index + 3 ? pressedDirection : 0, arrows: true, arrowStep: 2);
             string number = options.IslandLabel(p);
             var digit = headingGlyphs[number[0]];
             int numberY = island.Center.Y - 4 - digit.Cropping.Y - digit.BoundsInTexture.Height / 2;

@@ -20,7 +20,7 @@ internal sealed partial class MatchScreen
         var owner = settlements[order.Island];
         bool boat = Settlement.IsBoat(order.Kind);
         string error = order.Kind == UnitKind.Rebel
-            ? owner.PurchaseRebel(settlements[order.Target], order.Cell)
+            ? PurchaseRebel(order.Island, order.Target, order.Cell)
             : !boat && (order.Selection.Width > 1 || order.Selection.Height > 1)
                 ? owner.PurchaseStructures(order.Selection, order.Kind, order.Cell)
                 : owner.Purchase(order.Cell, order.Kind, boat ? FreeDock(order.Island) : null);

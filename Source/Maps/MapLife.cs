@@ -308,6 +308,25 @@ internal sealed class MapLife
     internal IReadOnlyList<PathPoint> Path(Actor actor) =>
         actor.Spawned ? actor.ProjectedPath ??= ProjectPath(actor) : Array.Empty<PathPoint>();
 
+    // Sample the same curved course shown by the path overlay. Ignore time spent moving the cursor.
+    internal float WeatherSeconds(Kind kind, Vector2 center, float radius, float arrival, float horizon)
+    {
+        const float step = 0.5f;
+        float seconds = 0;
+        foreach (var actor in actors)
+        {
+            if (!actor.Spawned || actor.Kind != kind) continue;
+            float reach = actor.Radius + radius;
+            for (float t = arrival + step / 2; t < horizon; t += step)
+            {
+                Vector2 position = actor.WeatherOrigin + WeatherOffset(actor, actor.Age + t);
+                if (!WithinTravelBounds(position, actor.Radius)) break;
+                if (Vector2.DistanceSquared(center, position) <= reach * reach) seconds += step;
+            }
+        }
+        return seconds;
+    }
+
     internal bool InStormPath(Vector2 center, float radius)
     {
         foreach (var actor in actors)

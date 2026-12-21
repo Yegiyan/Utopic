@@ -5,33 +5,75 @@ using Microsoft.Xna.Framework;
 
 namespace Utopic;
 
-internal sealed class BotGovernor(int island, BotStrategy strategy, string seed, Random random, float interval)
+internal sealed partial class BotGovernor(int island, BotStrategy strategy, string seed, Random random, float interval)
 {
     public readonly record struct PurchaseOrder(int Island, Point Cell, UnitKind Kind)
     {
         public Point[] ExtraCrops { get; init; } = [];
+        public Point? InspectFirst { get; init; }
     }
 
-    private const float CropPatchChance = 0.25f;
+    // Keep a recognizable temperament across economic decisions, navigation and disputes.
+    private readonly float thrift = random.NextSingle();
+    private readonly float ambition = random.NextSingle();
+    private readonly float patience = random.NextSingle();
+    private readonly float adaptability = random.NextSingle();
+    private readonly float grudge = random.NextSingle();
+    public float Caution { get; } = random.NextSingle();
+    public float ReactionTime { get; } = 0.18f + random.NextSingle() * 0.23f;
+    public float Aggression { get; } = strategy switch
+    {
+        BotStrategy.Aggressive => 0.6f + random.NextSingle() * 0.35f,
+        BotStrategy.Balanced => 0.15f + random.NextSingle() * 0.3f,
+        _ => 0
+    };
+    private readonly float[] hostility = new float[GameBindings.PlayerCount];
+    private float pursuitRemaining;
+    private float rebuilding;
+    private UnitKind lostStructure;
+    private readonly List<(Vector2 Position, float Remaining)> losses = [];
+    private readonly Queue<Point> fishingGrounds = new();
+    private readonly Dictionary<Settlement.Boat, (Vector2 Position, float Time, Vector2 Velocity)> sightings = [];
+    private float elapsed;
+    public float ThreatCheck;
+    public bool FleetInDanger;
+
     private enum BuildFocus { Farming, Fishing, Industry, Housing, Education, Defense }
 
     public string StrategyLabel { get; } = strategy.ToString().ToUpperInvariant();
     public string Seed { get; } = seed;
     public bool HuntsFishingBoats => strategy is BotStrategy.Aggressive or BotStrategy.Balanced;
+    public bool Overconfident => Aggression > 0.6f && Caution < 0.45f;
+
+    // A greedy captain can miss the window for a clean escape while waiting for one more catch.
+    public bool RisksLastCatch(float untilCatch) =>
+        ambition > 0.65f && Caution < 0.55f && untilCatch <= 0.3f + ambition * 0.6f;
+
+    public (Settlement.Boat Fisher, Vector2 Shelter, float Until)? Withdrawal;
+
+    public void Withdraw(Settlement.Boat fisher, Vector2 shelter, float duration) =>
+        Withdrawal = (fisher, shelter, elapsed + duration);
+
     public Settlement.Boat RetaliationTarget { get; private set; }
     public bool BuyingForRetaliation;
     public Vector2 Cursor;
     public PurchaseOrder? PendingPurchase;
     public float BuildWait;
+    public float InspectionWait;
+    public float Deliberation() => ReactionTime * (0.6f + patience * IdleRandom.NextSingle());
+    public MapLife.Actor WatchedWeather;
+    public float WatchStartAge;
+    public float WatchUntilAge;
     public Settlement.Boat BoatTarget;
     public Settlement.Boat Helm;
     public float HelmCommitmentRemaining;
     public readonly Queue<Vector2> Route = new();
     public float NavigationDelay;
-    public Point? IdleHover;
+    public int PreviewCells;
+    public (int Island, Point Cell)? IdleHover;
     public float IdleWait = 3f + island;
     public float PirateHuntRemaining;
-    public readonly Random IdleRandom = new(island);
+    public readonly Random IdleRandom = new(random.Next());
     private float purchaseDelay = 0.6f + random.NextSingle();
     private readonly BuildFocus usualFocus = (BuildFocus)random.Next(Enum.GetValues<BuildFocus>().Length);
     // Keep secondary preferences stable while the bot saves up or waits for a dock.
@@ -39,50 +81,189 @@ internal sealed class BotGovernor(int island, BotStrategy strategy, string seed,
     private int lastRaidRound = -10;
     private int? raidTarget;
     private int raidDeadline;
-    private readonly Dictionary<(Settlement.Boat Patrol, Settlement.Boat Fisher), bool> mercy = new();
+    private readonly Dictionary<(Settlement.Boat Patrol, Settlement.Boat Fisher), float> mercy = new();
     private const float FishingLossWindow = 60f;
     private const float FishingPause = 90f;
     private float recentFishingLoss, fishingPauseRemaining;
 
-    public void UpdateFishingTimers(float seconds)
+    public void UpdateTimers(float seconds)
     {
+        elapsed += seconds;
+        if (Withdrawal is { } retreat && elapsed >= retreat.Until) Withdrawal = null;
+        if (RetaliationTarget != null && (pursuitRemaining -= seconds) <= 0) EndRetaliation();
+        for (int i = 0; i < hostility.Length; i++)
+            hostility[i] = Math.Max(0, hostility[i] - seconds / (45 + 135 * grudge));
+        for (int i = losses.Count - 1; i >= 0; i--)
+        {
+            var loss = losses[i];
+            if (loss.Remaining <= seconds) losses.RemoveAt(i);
+            else losses[i] = (loss.Position, loss.Remaining - seconds);
+        }
+        rebuilding = Math.Max(0, rebuilding - seconds);
         recentFishingLoss = Math.Max(0, recentFishingLoss - seconds);
         fishingPauseRemaining = Math.Max(0, fishingPauseRemaining - seconds);
     }
 
-    public void RecordFishingLoss()
+    public void RecordDamage(UnitKind kind, Point cell)
     {
+        if (kind == UnitKind.Rebel) return;
+        if (rebuilding <= 0 || Settlement.Cost(kind) >= Settlement.Cost(lostStructure))
+            lostStructure = kind;
+        rebuilding = 10 + 20 * adaptability;
+        purchaseDelay = Math.Min(purchaseDelay, ReactionTime);
+        IdleHover = (island, cell);
+        WatchedWeather = null;
+    }
+
+    public void Reconsider()
+    {
+        PendingPurchase = null;
+        purchaseDelay = ReactionTime;
+    }
+
+    public void RecordReplacement(UnitKind kind)
+    {
+        if (kind == lostStructure) rebuilding = 0;
+    }
+
+    public void RecordFishingLoss(Vector2 position)
+    {
+        losses.Add((position, 30 + 45 * Caution));
         if (recentFishingLoss > 0 || fishingPauseRemaining > 0)
         {
-            fishingPauseRemaining = FishingPause;
+            fishingPauseRemaining = FishingPause * (0.6f + adaptability);
             if (PendingPurchase?.Kind == UnitKind.FishingBoat) PendingPurchase = null;
         }
         recentFishingLoss = FishingLossWindow;
     }
 
-    public bool SparesFishingBoat(Settlement.Boat patrol, Settlement owner, Settlement.Boat fisher)
+    public float FishingRisk(Vector2 position)
     {
-        if (RetaliationTarget != null && owner.Boats.Contains(RetaliationTarget)) return false;
+        float risk = 0;
+        foreach (var loss in losses)
+            risk += Math.Max(0, 1 - Vector2.Distance(loss.Position, position) / 150);
+        return risk * (0.4f + Caution);
+    }
 
-        // Course planning and every frame of contact share one 75% roll per pair.
+    public void RecordCatch(Point cell)
+    {
+        // Keep the last few productive spots in island coordinates, which survive a resize.
+        if (fishingGrounds.Count == 12) fishingGrounds.Dequeue();
+        fishingGrounds.Enqueue(cell);
+    }
+
+    // Review visible fleets, development and published results once per census. A raid
+    // or a sinking matters immediately, but a pattern takes several rounds to fade.
+    private struct Rival
+    {
+        public float Fishing, Attacks, Raids, Momentum, IncomeGrowth;
+        public int? Income;
+        public int Factories, FactoriesLost;
+    }
+
+    private readonly Rival[] rivals = new Rival[GameBindings.PlayerCount];
+    private float fishingCompetition, navalPressure, raidPressure;
+
+    public void ReviewRound(Settlement[] settlements)
+    {
+        fishingCompetition = navalPressure = raidPressure = 0;
+        for (int i = 0; i < settlements.Length; i++)
+        {
+            if (i == island || settlements[i].Inactive) continue;
+            var other = settlements[i];
+            var economy = other.MeasureEconomy();
+            ref Rival rival = ref rivals[i];
+            rival.Fishing = rival.Fishing * 0.65f + Math.Min(3, economy.Fishers) * 0.35f;
+            rival.FactoriesLost = Math.Max(0, rival.Factories - economy.Factories);
+            rival.Factories = economy.Factories;
+            rival.Momentum = rival.Momentum * 0.65f +
+                (other.PreviousScore - settlements[island].PreviousScore) * 0.35f;
+            if (other.LastRound is { } result)
+            {
+                int growth = result.Gold - (rival.Income ?? result.Gold);
+                rival.IncomeGrowth = 0.65f * rival.IncomeGrowth + 0.35f * growth;
+                rival.Income = result.Gold;
+            }
+            rival.Attacks *= 0.7f;
+            rival.Raids *= 0.7f;
+            fishingCompetition = Math.Max(fishingCompetition, rival.Fishing);
+            navalPressure = Math.Max(navalPressure, rival.Attacks);
+            raidPressure = Math.Max(raidPressure, rival.Raids);
+        }
+    }
+
+    public float CompetitionAt(Vector2 spot, Settlement[] settlements)
+    {
+        float penalty = 0;
+        for (int i = 0; i < settlements.Length; i++)
+        {
+            if (i == island) continue;
+            foreach (var boat in settlements[i].Boats)
+            {
+                float proximity = Math.Max(0, 1 - Vector2.Distance(boat.Position, spot) / 140);
+                if (boat.Kind == UnitKind.PatrolBoat && !settlements[island].Rules.HasFlag(MatchRule.TradeTruce))
+                    penalty += proximity * (0.5f + Caution + rivals[i].Attacks);
+                else if (boat.Kind == UnitKind.FishingBoat)
+                    penalty += proximity * rivals[i].Fishing * 0.2f * (1 - Aggression);
+            }
+        }
+        return penalty;
+    }
+
+    public void ResizeMap(Func<Vector2, Vector2> remap)
+    {
+        sightings.Clear();
+        Withdrawal = null;
+        for (int i = 0; i < losses.Count; i++)
+            losses[i] = (remap(losses[i].Position), losses[i].Remaining);
+    }
+
+    public void RememberThreat(int rival) => hostility[rival] = Math.Max(hostility[rival], 0.25f);
+
+    public Vector2 Observe(Settlement.Boat boat)
+    {
+        Vector2 velocity = Vector2.Zero;
+        if (sightings.TryGetValue(boat, out var last))
+        {
+            float age = elapsed - last.Time;
+            if (age < 0.1f) return last.Velocity;
+            if (age < 2) velocity = (boat.Position - last.Position) / age;
+        }
+        sightings[boat] = (boat.Position, elapsed, velocity);
+        return velocity;
+    }
+
+    public bool SparesFishingBoat(Settlement.Boat patrol, int rival, Settlement.Boat fisher)
+    {
+        // Keep the same roll for navigation and collision. A new attack can change the decision.
         var pair = (patrol, fisher);
-        if (mercy.TryGetValue(pair, out bool spare)) return spare;
-        spare = random.Next(4) < 3;
-        mercy.Add(pair, spare);
-        return spare;
+        if (!mercy.TryGetValue(pair, out float roll))
+            mercy[pair] = roll = random.NextSingle();
+        return roll >= Aggression + hostility[rival] * 0.6f;
     }
 
     public void ForgetBoat(Settlement.Boat boat)
     {
+        sightings.Remove(boat);
+        if (Withdrawal?.Fisher == boat) Withdrawal = null;
         foreach (var pair in mercy.Keys)
             if (pair.Patrol == boat || pair.Fisher == boat) mercy.Remove(pair);
     }
 
-    public void RetaliateAgainst(int rival, int round, Settlement.Boat attacker)
+    public void RetaliateAgainst(int rival, int round, Settlement.Boat attacker, bool sponsoredRebel = false)
     {
+        ref Rival history = ref rivals[rival];
+        if (sponsoredRebel) history.Raids = Math.Min(3, history.Raids + 1);
+        else history.Attacks = Math.Min(3, history.Attacks + 1);
+        hostility[rival] = Math.Min(1.5f, hostility[rival] + 0.85f);
         raidTarget = rival;
-        raidDeadline = round + 1;
-        if (attacker == null) return;
+        raidDeadline = round + 1 + (int)(grudge * 3);
+        if (attacker == null)
+        {
+            purchaseDelay = Math.Min(purchaseDelay, ReactionTime);
+            return;
+        }
+        pursuitRemaining = 5 + grudge * 10 + Aggression * 9;
         RetaliationTarget = attacker;
         if (!BuyingForRetaliation) PendingPurchase = null;
         ReleaseHelm();
@@ -104,11 +285,12 @@ internal sealed class BotGovernor(int island, BotStrategy strategy, string seed,
         ReleaseHelm();
     }
 
-    public bool ReadyToBuy(float seconds)
+    public bool ReadyToBuy(float seconds, bool urgent)
     {
         purchaseDelay -= seconds;
+        if (urgent) purchaseDelay = Math.Min(purchaseDelay, ReactionTime);
         if (purchaseDelay > 0) return false;
-        purchaseDelay = interval;
+        purchaseDelay = urgent ? ReactionTime : interval * (0.8f + random.NextSingle() * 0.4f);
         return true;
     }
 
@@ -119,136 +301,6 @@ internal sealed class BotGovernor(int island, BotStrategy strategy, string seed,
         Route.Clear();
         NavigationDelay = 0;
         PirateHuntRemaining = 0;
-    }
-
-    public PurchaseOrder? PlanPurchase(Settlement[] settlements, Rectangle land, bool dockFree, bool fishAvailable,
-        bool rivalFishers, int round, int roundsLeft, Func<int, Point, bool> inStormPath = null)
-    {
-        var home = settlements[island];
-        int budget = PurchaseBudget(home);
-        if (budget < Settlement.Cost(UnitKind.Crop)) return null;
-        var counts = new int[(int)UnitKind.Rebel + 1];
-        foreach (var building in home.Buildings.Values) counts[(int)building.Kind]++;
-        foreach (var boat in home.Boats) counts[(int)boat.Kind]++;
-        int Count(UnitKind kind) => counts[(int)kind];
-
-        int fishers = Count(UnitKind.FishingBoat), factories = Count(UnitKind.Factory);
-        int houses = Count(UnitKind.House), schools = Count(UnitKind.School), hospitals = Count(UnitKind.Hospital);
-        int food = fishers + Count(UnitKind.Crop);
-        // Food and housing each cap at 30 points in the round's per-capita score.
-        int target = Math.Max(1, (int)MathF.Ceiling(home.Population * 0.0018f));
-        bool passive = strategy == BotStrategy.Passive, aggressive = strategy == BotStrategy.Aggressive;
-        Point[] empty = home.AvailableBuildCells(land).ToArray();
-        bool recovering = fishingPauseRemaining > 0;
-        BuildFocus focus = recovering ? BuildFocus.Industry : usualFocus;
-        int foodReserve = food == 0 && empty.Length > 0 ? Settlement.Cost(UnitKind.Crop) : 0;
-        if (raidTarget is int attacker && round <= raidDeadline && round > lastRaidRound &&
-            budget >= Settlement.Cost(UnitKind.Rebel) + foodReserve &&
-            PlanRaid(settlements, aggressive, inStormPath, attacker) is PurchaseOrder response)
-            return response;
-
-        UnitKind choice = UnitKind.Crop;
-        float best = float.NegativeInfinity;
-        void Consider(UnitKind kind, float priority)
-        {
-            if (Settlement.IsBoat(kind) ? !dockFree : empty.Length == 0) return;
-            // Establish a shore economy before expanding the fleet while land is available.
-            if (Settlement.IsBoat(kind) && home.Boats.Count > 0 && houses + factories == 0 && empty.Length > 0) return;
-            // A food shortage or the final round makes spending now preferable to saving.
-            if ((roundsLeft == 1 || food < target && empty.Length > 0) && budget < Settlement.Cost(kind)) return;
-            // When food runs out, keep enough gold for a crop after any other investment.
-            if (foodReserve > 0 && kind != UnitKind.Crop && kind != UnitKind.FishingBoat &&
-                budget - Settlement.Cost(kind) < foodReserve) return;
-            priority += preferences[(int)kind];
-            if (priority > best) (choice, best) = (kind, priority);
-        }
-
-        if (food < target)
-        {
-            float cropPriority = food == 0 ? 125 : 108;
-            if (focus == BuildFocus.Farming) cropPriority += 12;
-            Consider(UnitKind.Crop, recovering ? 180 : cropPriority);
-        }
-        if (RetaliationTarget == null && !recovering && fishAvailable &&
-            (fishers == 0 || focus == BuildFocus.Fishing && food < target) && budget >= Settlement.Cost(UnitKind.FishingBoat))
-            Consider(UnitKind.FishingBoat, focus == BuildFocus.Fishing ? 135 - 12 * fishers : passive ? 122 : 99);
-        if (factories == 0 || factories < 6 && roundsLeft > 2)
-        {
-            float priority = factories == 0 ? (passive ? 98 : 114) : 88 - 7 * factories;
-            if (focus == BuildFocus.Industry) priority += factories == 0 ? 34 : 10;
-            Consider(UnitKind.Factory, priority);
-        }
-        if (houses < target)
-        {
-            float priority = houses == 0 ? (passive ? 117 : 101) : 87 - 3 * houses;
-            if (focus == BuildFocus.Housing) priority += houses == 0 ? 32 : 12;
-            Consider(UnitKind.House, priority);
-        }
-        if (focus == BuildFocus.Education && schools == 0)
-            Consider(UnitKind.School, 132);
-        else if (factories > 0 && schools < factories + 1)
-            Consider(UnitKind.School, 73 - schools * 4 + (focus is BuildFocus.Industry or BuildFocus.Education ? 10 : 0));
-        if (hospitals < factories && (home.Mortality > 1 || schools > 0))
-            Consider(UnitKind.Hospital, 75 - hospitals * 6);
-        if (Count(UnitKind.Fort) == 0)
-        {
-            if (focus == BuildFocus.Defense && houses + factories > 0)
-                Consider(UnitKind.Fort, 120);
-            else if (home.TotalRebels >= 2 && roundsLeft > 2 && houses + factories > 0)
-                Consider(UnitKind.Fort, 110);
-            else if (houses + factories >= 2)
-                Consider(UnitKind.Fort, passive ? 91 : 72);
-        }
-        if (RetaliationTarget == null && rivalFishers && Count(UnitKind.PatrolBoat) == 0)
-        {
-            if (aggressive)
-                Consider(UnitKind.PatrolBoat, 107);
-            else if (strategy == BotStrategy.Balanced && food >= target)
-                Consider(UnitKind.PatrolBoat, 82);
-        }
-        if (houses >= target && food >= target)
-            Consider(UnitKind.School, 45); // Extra welfare continues to count after housing and food cap.
-
-        bool canRaid = !passive && factories > 0 && food > 0 && round - lastRaidRound >= (aggressive ? 2 : 4);
-        if (canRaid && budget >= Settlement.Cost(UnitKind.Rebel) + (aggressive ? 4 : 30) &&
-            (aggressive || houses >= target) && PlanRaid(settlements, aggressive, inStormPath) is PurchaseOrder raid)
-            return raid;
-        if (float.IsNegativeInfinity(best) || budget < Settlement.Cost(choice)) return null;
-        Point cell;
-        if (Settlement.IsBoat(choice))
-        {
-            // The build wheel can launch from any buildable land cell, including occupied ones.
-            cell = empty.Length > 0 ? empty[0] : home.Buildings.Keys.FirstOrDefault();
-        }
-        else
-        {
-            if (inStormPath != null)
-                empty = empty.Where(candidate => !inStormPath(island, candidate)).ToArray();
-            if (empty.Length == 0) return null;
-
-            cell = empty.MaxBy(candidate =>
-            {
-                float value = random.NextSingle();
-                if (choice == UnitKind.Fort)
-                    foreach (var (nearby, structure) in home.Buildings)
-                        if (Math.Abs(nearby.X - candidate.X) <= home.FortProtectionRadius &&
-                            Math.Abs(nearby.Y - candidate.Y) <= home.FortProtectionRadius &&
-                            structure.Kind != UnitKind.Rebel)
-                            value += Settlement.Cost(structure.Kind);
-                if (choice != UnitKind.Crop && home.Protected(candidate)) value += 5;
-                return value;
-            });
-        }
-
-        var order = new PurchaseOrder(island, cell, choice);
-        if (choice != UnitKind.Crop) return order;
-        int affordable = Settlement.AffordableCount(choice, budget);
-        if (affordable < 2 || random.NextSingle() >= CropPatchChance) return order;
-
-        int size = Math.Min(random.Next(2, 4), affordable);
-        var neighbors = empty.Where(site => Math.Abs(site.X - cell.X) + Math.Abs(site.Y - cell.Y) == 1)
-            .OrderBy(_ => random.Next()).Take(size - 1).ToArray();
-        return order with { ExtraCrops = neighbors };
     }
 
     public void RecordRaid(int round, int? target = null)
@@ -269,7 +321,11 @@ internal sealed class BotGovernor(int island, BotStrategy strategy, string seed,
             if (rival.Inactive) continue;
             if (rival == home) continue;
             if (retaliation.HasValue && target != retaliation) continue;
-            if (!retaliation.HasValue && !aggressive && rival.Score <= home.Score) continue;
+            if (!retaliation.HasValue && !aggressive && rival.Score <= home.Score && hostility[target] < 0.5f) continue;
+            // A prosperous rival can clear a lone rebel for free at the census.
+            if (rival.PreviousScore > 70 && rivals[target].FactoriesLost == 0 &&
+                (!retaliation.HasValue || grudge < 0.8f) && !rival.Buildings.Values.Any(b => b.Kind == UnitKind.Rebel))
+                continue;
             Point asset = default;
             int assetValue = 0;
             foreach (var (cell, building) in rival.Buildings)
@@ -281,7 +337,14 @@ internal sealed class BotGovernor(int island, BotStrategy strategy, string seed,
             }
             if (assetValue == 0 && !retaliation.HasValue) continue;
 
-            float value = assetValue + Math.Clamp((rival.Score - home.Score) / 5, -20, 20);
+            // A rebel occupies a free tile. Prefer growing rivals who cannot readily clear it.
+            float lead = Math.Clamp((rival.Score - home.Score) / 5, -20, 20);
+            float momentum = Math.Clamp(rivals[target].Momentum / 2, -12, 12);
+            float value = assetValue * 0.3f + lead + momentum + hostility[target] * (15 + 25 * grudge)
+                + Math.Clamp(rivals[target].IncomeGrowth, 0, 10) * adaptability
+                + Math.Min(2, rivals[target].FactoriesLost) * (4 + 6 * Aggression)
+                + 5 * (rivals[target].Attacks + rivals[target].Raids)
+                - (rival.PreviousScore > 70 ? 20 : 0);
             if (value <= best) continue;
 
             int nearest = int.MaxValue;

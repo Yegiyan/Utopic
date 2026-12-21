@@ -9,6 +9,7 @@ internal enum UnitKind { Crop, School, Factory, Fort, House, Hospital, PatrolBoa
 
 internal sealed class Settlement(bool[,] buildable, int startingGold, MatchRule rules = MatchRule.None, bool inactive = false)
 {
+    public MatchRule Rules => rules;
     public int FortProtectionRadius => rules.HasFlag(MatchRule.FortifiedCoasts) ? 2 : 1;
     public static readonly TimeSpan RebelFlashDuration = TimeSpan.FromSeconds(3);
     private readonly bool[,] terrain = buildable;
@@ -155,22 +156,45 @@ internal sealed class Settlement(bool[,] buildable, int startingGold, MatchRule 
         cropIncomeProgress %= TimeSpan.TicksPerSecond;
     }
 
-    public void AccrueIncome(TimeSpan elapsed, TimeSpan roundLength)
+    // The governor and the live economy use the same income, census and score rules.
+    internal readonly record struct Economy(int Factories, int Schools, int Hospitals, int Houses, int Crops, int Fishers)
     {
-        if (Inactive) return;
-        int factories = 0, schools = 0, hospitals = 0, fishingBoats = 0;
+        public int Income => 4 * Factories + Fishers + Math.Min(30, (Schools + Hospitals) * Factories + Hospitals);
+        public int Food => Crops + Fishers;
+        public Economy Adding(UnitKind kind) => kind switch
+        {
+            UnitKind.Factory => this with { Factories = Factories + 1 },
+            UnitKind.School => this with { Schools = Schools + 1 },
+            UnitKind.Hospital => this with { Hospitals = Hospitals + 1 },
+            UnitKind.House => this with { Houses = Houses + 1 },
+            UnitKind.Crop => this with { Crops = Crops + 1 },
+            UnitKind.FishingBoat => this with { Fishers = Fishers + 1 },
+            _ => this
+        };
+    }
+
+    public Economy MeasureEconomy()
+    {
+        int factories = 0, schools = 0, hospitals = 0, houses = 0, crops = 0, fishingBoats = 0;
         foreach (var building in Buildings.Values)
             switch (building.Kind)
             {
                 case UnitKind.Factory: factories++; break;
                 case UnitKind.School: schools++; break;
                 case UnitKind.Hospital: hospitals++; break;
+                case UnitKind.House: houses++; break;
+                case UnitKind.Crop: crops++; break;
             }
         foreach (var boat in Boats)
             if (boat.Kind == UnitKind.FishingBoat) fishingBoats++;
 
-        int incomePerRound = 4 * factories + fishingBoats
-            + Math.Min(30, (schools + hospitals) * factories + hospitals);
+        return new(factories, schools, hospitals, houses, crops, fishingBoats);
+    }
+
+    public void AccrueIncome(TimeSpan elapsed, TimeSpan roundLength)
+    {
+        if (Inactive) return;
+        int incomePerRound = MeasureEconomy().Income;
 
         // Keep fractional gold in units of elapsed ticks so stable income pays out exactly.
         long roundTicks = roundLength.Ticks;
@@ -226,23 +250,26 @@ internal sealed class Settlement(bool[,] buildable, int startingGold, MatchRule 
         }
     }
 
+    public (float Fertility, float Mortality, float Population, float Points) Forecast(Economy economy, float gdp)
+    {
+        var (f, s, h, a, c, b) = economy;
+        float fertility = Math.Min(6.4f, Fertility + 0.3f * (c + h - s) + 0.1f * a);
+        float mortality = Math.Clamp(Mortality + 0.1f * f - 0.3f * h, 0.2f, 6.4f);
+        float population = Math.Clamp(Population + Population * (fertility / 100) - Population * (mortality / 100), 0, 9999);
+        float perHundred = population / 100;
+        float points = perHundred == 0 ? 0 : Math.Min(30, a * 500 / perHundred / 3)
+            + Math.Min(30, gdp * 100 / perHundred / 12)
+            + Math.Min(30, (b + c) * 500 / perHundred / 3);
+        return (fertility, mortality, population, Math.Min(100, points + s + h));
+    }
+
     public bool EndRound(Random random)
     {
         if (Inactive) return false;
         Gold += RoundStipend;
         int startingScore = (int)MathF.Ceiling(Score);
-        int Count(UnitKind kind) => Buildings.Values.Count(building => building.Kind == kind);
-        int f = Count(UnitKind.Factory), s = Count(UnitKind.School), h = Count(UnitKind.Hospital);
-        int a = Count(UnitKind.House), c = Count(UnitKind.Crop), b = Boats.Count(boat => boat.Kind == UnitKind.FishingBoat);
-        Fertility = Math.Min(6.4f, Fertility + 0.3f * (c + h - s) + 0.1f * a);
-        Mortality = Math.Clamp(Mortality + 0.1f * f - 0.3f * h, 0.2f, 6.4f);
-        Population = Math.Clamp(Population + Population * (Fertility / 100) - Population * (Mortality / 100), 0, 9999);
-        float perHundred = Population / 100;
-        // An empty island earns no per-capita points.
-        float points = perHundred == 0 ? 0 : Math.Min(30, a * 500 / perHundred / 3)
-            + Math.Min(30, RoundGDP * 100 / perHundred / 12)
-            + Math.Min(30, (b + c) * 500 / perHundred / 3);
-        float roundScore = Math.Min(100, points + s + h);
+        float roundScore;
+        (Fertility, Mortality, Population, roundScore) = Forecast(MeasureEconomy(), RoundGDP);
 
         // Stretch both the random expiry checks and the hard lifetime limit.
         int cropInterval = rules.HasFlag(MatchRule.FertileSoil) ? 2 : 1;

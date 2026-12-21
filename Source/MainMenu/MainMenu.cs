@@ -416,8 +416,8 @@ internal sealed partial class MainMenu(Texture2D atlas, ClassicMap classicMap, S
             active ? VictoryGold : Text, scale);
     }
 
-    public void DrawSetup(SpriteBatch batch, MatchScreen match, int width, Vector2 pointer, int focus, MatchOptions options,
-        int editedField, int caret, int anchor, bool showCaret, float time, PadInput[] pads)
+    public void DrawSetup(SpriteBatch batch, MatchScreen match, int width, Vector2 pointer, int focus, int pressedDirection,
+        MatchOptions options, int editedField, int caret, int anchor, bool showCaret, float time, PadInput[] pads)
     {
         DrawSetupWater(batch, width, time, options.NetworkSetup ? "HOST MATCH" : options.Multiplayer ? "LOCAL PLAY" : "MATCH SETUP");
         Rectangle rules = SetupColumn(width, false);
@@ -426,7 +426,7 @@ internal sealed partial class MainMenu(Texture2D atlas, ClassicMap classicMap, S
             DrawHomePanel(batch, new Rectangle(rules.X, rules.Y, rules.Width, PlayersHeight), "PLAYERS");
             rules.Height = rules.Bottom - RulesTop;
             rules.Y = RulesTop;
-            DrawLocalPlayers(batch, width, options, pointer, focus, editedField, caret, anchor, showCaret, pads);
+            DrawLocalPlayers(batch, width, options, pointer, focus, pressedDirection, editedField, caret, anchor, showCaret, pads);
         }
         DrawHomePanel(batch, rules, "MATCH RULES");
         DrawHomePanel(batch, SetupColumn(width, true), "ISLAND SHAPE");
@@ -483,8 +483,7 @@ internal sealed partial class MainMenu(Texture2D atlas, ClassicMap classicMap, S
                 float valueScale = Math.Min(options.Multiplayer ? 0.8f : 1, (plus.Left - minus.Right - 10) / largeFont.MeasureString(value).X);
                 DrawCentered(batch, largeFont, value, valueX, y - 2 - (int)(13 * valueScale), valueColor, valueScale);
             }
-            DrawStepper(batch, minus, player ? '<' : '-', pointer);
-            DrawStepper(batch, plus, player ? '>' : '+', pointer);
+            DrawSteppers(batch, minus, plus, pointer, focus == i ? pressedDirection : 0, arrows: player);
         }
 
         DrawSetupPreview(batch, match, width, pointer, focus, options, time);
@@ -494,7 +493,8 @@ internal sealed partial class MainMenu(Texture2D atlas, ClassicMap classicMap, S
             bool active = !options.UsesClassicIslands &&
                 (focus == MatchOptions.Count + i || IsSliderTrackHovered(width, i, pointer));
             DrawHomeSlider(batch, row, IslandShapeOptions.Label(i), options.IslandShape.Position(i),
-                options.IslandShape.DisplayValue(i), active, markCenter: true);
+                options.IslandShape.DisplayValue(i), active, markCenter: true,
+                pressed: focus == MatchOptions.Count + i && pressedDirection != 0);
             if (options.UsesClassicIslands)
                 batch.Draw(pixel, row, HomeFace * 0.58f);
         }
@@ -613,8 +613,8 @@ internal sealed partial class MainMenu(Texture2D atlas, ClassicMap classicMap, S
     private static Rectangle BotArrow(Rectangle row, bool next) =>
         new(next ? row.Right - 46 : row.Right - 246, row.Y + 2, 42, row.Height - 4);
 
-    public void DrawBotOptions(SpriteBatch batch, int width, Vector2 pointer, int focus, MatchOptions options,
-        int editedField, int caret, int anchor, bool showCaret, float time)
+    public void DrawBotOptions(SpriteBatch batch, int width, Vector2 pointer, int focus, int pressedDirection,
+        MatchOptions options, int editedField, int caret, int anchor, bool showCaret, float time)
     {
         int center = width / 2;
         Rectangle panel = BotPanel(width, options);
@@ -647,8 +647,7 @@ internal sealed partial class MainMenu(Texture2D atlas, ClassicMap classicMap, S
             batch.Draw(pixel, bounds, active ? new Color(51, 80, 156) : new Color(24, 38, 90));
             if (pace)
                 batch.DrawString(smallFont, "DECISION SPEED", new Vector2(bounds.Left + 16, bounds.Y + 15), Text);
-            DrawStepper(batch, left, '<', pointer);
-            DrawStepper(batch, right, '>', pointer);
+            DrawSteppers(batch, left, right, pointer, focus == field ? pressedDirection : 0, arrows: true);
             DrawCentered(batch, smallFont, value.ToUpperInvariant(), (left.Right + right.Left) / 2, bounds.Y + 15,
                 active ? VictoryGold : Text);
             string description = pace ? "How often all bots make a purchase decision" : options.Strategy(options.BotIsland(row)) switch
@@ -778,13 +777,19 @@ internal sealed partial class MainMenu(Texture2D atlas, ClassicMap classicMap, S
     }
 
 
-    private void DrawStepper(SpriteBatch batch, Rectangle bounds, char symbol, Vector2 pointer, int arrowStep = 3)
+    private void DrawSteppers(SpriteBatch batch, Rectangle left, Rectangle right, Vector2 pointer,
+        int pressedDirection, bool arrows, int arrowStep = 3)
     {
-        bool hovered = bounds.Contains(pointer);
-        Rectangle face = DrawHomePlate(batch, bounds, hovered ? Text : HomeEdge,
-            hovered ? new Color(51, 80, 156) : new Color(24, 38, 90), PanelFill);
+        DrawStepper(batch, left, arrows ? '<' : '-', left.Contains(pointer) || pressedDirection < 0, arrowStep);
+        DrawStepper(batch, right, arrows ? '>' : '+', right.Contains(pointer) || pressedDirection > 0, arrowStep);
+    }
+
+    private void DrawStepper(SpriteBatch batch, Rectangle bounds, char symbol, bool highlighted, int arrowStep)
+    {
+        Rectangle face = DrawHomePlate(batch, bounds, highlighted ? Text : HomeEdge,
+            highlighted ? new Color(51, 80, 156) : new Color(24, 38, 90), PanelFill);
         Point center = face.Center;
-        Color color = hovered ? VictoryGold : Text;
+        Color color = highlighted ? VictoryGold : Text;
         if (symbol is '<' or '>')
         {
             int direction = symbol == '<' ? -1 : 1;

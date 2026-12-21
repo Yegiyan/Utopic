@@ -498,7 +498,7 @@ internal sealed partial class MainMenu
     }
 
     private void DrawHomeSlider(SpriteBatch batch, Rectangle row, string label, float position, string value,
-        bool active, bool markCenter = false)
+        bool active, bool markCenter = false, bool pressed = false)
     {
         Rectangle track = SliderTrack(row);
         const float scale = 1.25f;
@@ -521,7 +521,7 @@ internal sealed partial class MainMenu
         if (markCenter)
             batch.Draw(pixel, new Rectangle(track.Center.X - 1, y - 7, 3, 14), Text);
         batch.Draw(pixel, new Rectangle(x - 8, y - 10, 16, 20), active ? Text : PanelFill);
-        batch.Draw(pixel, new Rectangle(x - 5, y - 7, 10, 14), new Color(248, 194, 80));
+        batch.Draw(pixel, new Rectangle(x - 5, y - 7, 10, 14), pressed ? Text : new Color(248, 194, 80));
         batch.Draw(pixel, new Rectangle(x - 5, y - 7, 10, 3), new Color(255, 235, 156));
         batch.Draw(pixel, new Rectangle(x - 5, y + 4, 10, 3), new Color(168, 101, 52));
     }

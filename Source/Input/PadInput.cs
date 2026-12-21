@@ -24,6 +24,7 @@ internal readonly struct PadInput
     public readonly int? Slot;
     public bool Start => (Down & Buttons.Start) != 0;
     public bool Back => (Down & Buttons.Back) != 0;
+    public int TriggerAdjustment => Direction(Down, Buttons.LeftTrigger, Buttons.RightTrigger);
     public int TabPressedSince(PadInput previous) =>
         Direction(Down & ~previous.Down, Buttons.LeftTrigger, Buttons.RightTrigger);
 

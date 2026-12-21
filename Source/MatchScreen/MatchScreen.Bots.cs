@@ -43,37 +43,55 @@ internal sealed partial class MatchScreen
         {
             var bot = bots[island];
             if (bot == null) continue;
-            bot.UpdateFishingTimers(seconds);
+            bot.UpdateTimers(seconds);
+            bool urgent = round == roundCount && remaining.TotalSeconds <= 8;
+            if (urgent && bot.RetaliationTarget != null) bot.EndRetaliation();
             if (bot.RetaliationTarget is { } attacker && !settlements.Any(owner => owner.Boats.Contains(attacker)))
                 bot.EndRetaliation();
 
             var home = settlements[island];
+            if (bot.NeedsPatrolBoat(home) && home.Rules.HasFlag(MatchRule.SelfSufficient) &&
+                home.Gold < Settlement.Cost(UnitKind.PatrolBoat) + Settlement.Cost(UnitKind.FishingBoat) &&
+                home.MeasureEconomy().Income == 0)
+                bot.EndRetaliation();
+            if ((bot.ThreatCheck -= seconds) <= 0)
+            {
+                bot.ThreatCheck = bot.ReactionTime;
+                bot.FleetInDanger = FleetThreatened(island, bot);
+                if (bot.FleetInDanger)
+                {
+                    bot.NavigationDelay = 0;
+                    if (!bot.BuyingForRetaliation) bot.PendingPurchase = null;
+                }
+            }
             bool needsPatrol = bot.NeedsPatrolBoat(home);
             if (needsPatrol && !bot.BuyingForRetaliation &&
                 home.Gold >= Settlement.Cost(UnitKind.PatrolBoat) && FreeDock(island).HasValue)
             {
-                bot.ReleaseHelm();
                 bot.BuyingForRetaliation = true;
-                bot.PendingPurchase = new BotGovernor.PurchaseOrder(island, islands[island].SpawnCell, UnitKind.PatrolBoat);
-                bot.BuildWait = BuildWheel.OpeningSeconds;
+                BeginBotPurchase(bot, new(island, islands[island].SpawnCell, UnitKind.PatrolBoat), true);
             }
             // Give the cursor time to reach the PT boat, even at the quickest decision pace.
             bool takingHelm = bot.RetaliationTarget != null && !needsPatrol && bot.Helm == null &&
                 (bot.BoatTarget != null || bot.NavigationDelay <= 0);
-            if (bot.PendingPurchase == null && !takingHelm && bot.ReadyToBuy(seconds))
+            if (!bot.FleetInDanger && bot.PendingPurchase == null && !takingHelm && bot.ReadyToBuy(seconds, urgent))
             {
-                var grid = islands[island].Buildable;
-                bool rivalFishers = !tradeTruce && settlements.Any(owner => owner != settlements[island] &&
-                    owner.Boats.Exists(boat => boat.Kind == UnitKind.FishingBoat));
-                var order = bot.PlanPurchase(settlements, new Rectangle(0, 0, grid.GetLength(0), grid.GetLength(1)),
-                    FreeDock(island).HasValue, life.Actors.Any(a => a.Kind == MapLife.Kind.Fish), rivalFishers,
-                    round, roundCount - round + 1, InStormPath);
-                if (order.HasValue)
+                int rivalFishers = tradeTruce ? 0 : settlements.Where(s => s != home)
+                    .Sum(s => s.Boats.Count(b => b.Kind == UnitKind.FishingBoat));
+                var turn = new BotGovernor.Situation(round, roundCount - round + 1, (float)remaining.TotalSeconds,
+                    (float)roundLength.TotalSeconds, FreeDock(island).HasValue,
+                    life.Actors.Any(a => a.Kind == MapLife.Kind.Fish),
+                    life.Actors.Any(a => a.Kind == MapLife.Kind.Pirate), rivalFishers);
+                Vector2 Center(Point cell) => IslandCellCenter(island, cell);
+                float Rain(Point cell)
                 {
-                    bot.ReleaseHelm();
-                    bot.PendingPurchase = order;
-                    bot.BuildWait = BuildWheel.OpeningSeconds;
+                    Vector2 position = Center(cell);
+                    float arrival = Vector2.Distance(bot.Cursor, position) / CursorSpeed + BuildWheel.OpeningSeconds
+                        + (urgent ? 0 : bot.ReactionTime);
+                    return life.WeatherSeconds(MapLife.Kind.Rain, position, TileSize / 2, arrival, Math.Min(12, turn.SecondsLeft));
                 }
+                if (bot.PlanPurchase(settlements, turn, InStormPath, Rain, Center) is { } order)
+                    BeginBotPurchase(bot, order, urgent);
             }
             if (bot.PendingPurchase is BotGovernor.PurchaseOrder purchase)
                 UpdateBotPurchase(island, bot, purchase, seconds);
@@ -87,15 +105,27 @@ internal sealed partial class MatchScreen
                 }
             }
             bot.IdleHover = null;
+            bot.WatchedWeather = null;
             bot.IdleWait = 3f + island;
         }
     }
 
-    private void UpdateIdleBotCursor(int island, BotGovernor bot, float seconds)
+    internal void UpdateIdleBotCursor(int island, BotGovernor bot, float seconds)
     {
-        if (bot.IdleHover is Point hover)
+        if (bot.WatchedWeather is { } weather)
         {
-            Vector2 destination = IslandCellCenter(island, hover);
+            // Weather actors are reused when they leave the map. Never follow a respawn.
+            if (weather.Spawned && weather.Age < bot.WatchUntilAge && weather.Age >= bot.WatchStartAge &&
+                sea.Contains(weather.Position))
+            {
+                MoveBotCursor(bot, weather.Position, seconds);
+                return;
+            }
+            bot.WatchedWeather = null;
+        }
+        if (bot.IdleHover is { } hover)
+        {
+            Vector2 destination = IslandCellCenter(hover.Island, hover.Cell);
             float unusedTime = MoveBotCursor(bot, destination, seconds);
             if (bot.Cursor == destination)
             {
@@ -116,13 +146,34 @@ internal sealed partial class MatchScreen
             return;
         }
 
+        if (bot.IdleRandom.NextSingle() < 0.35f)
+        {
+            var approaching = life.Actors.Where(a => a.Spawned && a.Kind is MapLife.Kind.Hurricane or MapLife.Kind.Storm
+                && sea.Contains(a.Position) && Vector2.Dot(IslandSpawnCenter(island) - a.Position, MapLife.Velocity(a)) > 0)
+                .MinBy(a => Vector2.DistanceSquared(bot.Cursor, a.Position));
+            if (approaching != null)
+            {
+                bot.WatchedWeather = approaching;
+                bot.WatchStartAge = approaching.Age;
+                float travel = Vector2.Distance(bot.Cursor, approaching.Position) / CursorSpeed;
+                bot.WatchUntilAge = approaching.Age + Math.Min(6, travel + 1 + bot.IdleRandom.NextSingle());
+                return;
+            }
+            int rival = bot.IdleRandom.Next(settlements.Length);
+            if (rival != island && settlements[rival].Buildings.Count > 0)
+            {
+                var buildings = settlements[rival].Buildings;
+                bot.IdleHover = (rival, buildings.Keys.ElementAt(bot.IdleRandom.Next(buildings.Count)));
+                return;
+            }
+        }
         Point center = GridCellAt(island, bot.Cursor);
         if (!CanBuildAt(island, center)) center = islands[island].SpawnCell;
         for (int attempt = 0; attempt < 8; attempt++)
         {
             var candidate = center + new Point(bot.IdleRandom.Next(-4, 5), bot.IdleRandom.Next(-4, 5));
             if (candidate == center || !CanBuildAt(island, candidate)) continue;
-            bot.IdleHover = candidate;
+            bot.IdleHover = (island, candidate);
             break;
         }
     }
@@ -143,6 +194,44 @@ internal sealed partial class MatchScreen
     private bool InStormPath(int island, Point cell) =>
         life.InStormPath(IslandCellCenter(island, cell), TileSize / 2);
 
+    private static void BeginBotPurchase(BotGovernor bot, BotGovernor.PurchaseOrder order, bool urgent)
+    {
+        bot.ReleaseHelm();
+        bot.PendingPurchase = order;
+        bot.PreviewCells = 0;
+        bot.InspectionWait = order.InspectFirst.HasValue ? BuildWheel.OpeningSeconds + bot.Deliberation() : 0;
+        bot.BuildWait = BuildWheel.OpeningSeconds + (urgent ? 0 : bot.Deliberation());
+    }
+
+    private string PurchaseRebel(int sponsor, int target, Point cell)
+    {
+        string error = settlements[sponsor].PurchaseRebel(settlements[target], cell);
+        if (error == null) bots[target]?.RetaliateAgainst(sponsor, round, null, sponsoredRebel: true);
+        return error;
+    }
+
+    internal bool AdvanceBotPreview(BotGovernor bot, BotGovernor.PurchaseOrder order, float seconds)
+    {
+        if (bot.InspectionWait > 0 && order.InspectFirst is Point candidate)
+        {
+            seconds = MoveBotCursor(bot, IslandCellCenter(order.Island, candidate), seconds);
+            bot.InspectionWait -= seconds;
+            if (bot.InspectionWait > 0) return false;
+            seconds = -bot.InspectionWait;
+        }
+        // Drag through the planned field, then leave the entire selection visible before committing.
+        while (bot.PreviewCells <= order.ExtraCrops.Length)
+        {
+            Point cell = bot.PreviewCells == 0 ? order.Cell : order.ExtraCrops[bot.PreviewCells - 1];
+            Vector2 destination = IslandCellCenter(order.Island, cell);
+            seconds = MoveBotCursor(bot, destination, seconds);
+            if (bot.Cursor != destination) return false;
+            bot.PreviewCells++;
+        }
+        bot.BuildWait -= seconds;
+        return bot.BuildWait <= 0;
+    }
+
     private void UpdateBotPurchase(int island, BotGovernor bot, BotGovernor.PurchaseOrder order, float seconds)
     {
         Settlement home = settlements[island];
@@ -152,9 +241,17 @@ internal sealed partial class MatchScreen
             bot.PendingPurchase = null;
             return;
         }
-        Vector2 destination = IslandCellCenter(order.Island, order.Cell);
-        bot.BuildWait -= MoveBotCursor(bot, destination, seconds);
-        if (bot.BuildWait > 0) return;
+        if (!Settlement.IsBoat(order.Kind) && (settlements[order.Island].Buildings.ContainsKey(order.Cell)
+            || order.Kind == UnitKind.Rebel && settlements[order.Island].Protected(order.Cell)
+            || InStormPath(order.Island, order.Cell)))
+        {
+            bot.Reconsider();
+            return;
+        }
+        if (bot.InspectionWait > 0 && order.InspectFirst is Point candidate &&
+            (home.Buildings.ContainsKey(candidate) || InStormPath(island, candidate)))
+            bot.InspectionWait = 0;
+        if (!AdvanceBotPreview(bot, order, seconds)) return;
 
         bot.PendingPurchase = null;
         bot.BuyingForRetaliation = false;
@@ -164,16 +261,15 @@ internal sealed partial class MatchScreen
             return;
         }
 
-        // New weather may have spawned while the cursor was travelling.
-        if (InStormPath(order.Island, order.Cell)) return;
         if (order.Kind == UnitKind.Rebel)
         {
-            if (home.PurchaseRebel(settlements[order.Island], order.Cell) == null)
+            if (PurchaseRebel(island, order.Island, order.Cell) == null)
                 bot.RecordRaid(round, order.Island);
             return;
         }
 
         if (home.Purchase(order.Cell, order.Kind, null) != null) return;
+        bot.RecordReplacement(order.Kind);
         foreach (Point cell in order.ExtraCrops)
             if (bot.PurchaseBudget(home) >= Settlement.Cost(UnitKind.Crop) && !InStormPath(island, cell))
                 home.Purchase(cell, UnitKind.Crop, null);
@@ -229,6 +325,64 @@ internal sealed partial class MatchScreen
         bot.Cursor = boat.Position;
     }
 
+    private bool HurricaneApproaching(Vector2 position, float lookahead) =>
+        life.WeatherSeconds(MapLife.Kind.Hurricane, position, BoatRadius + 12, 0, lookahead) > 0;
+
+    private bool FleetThreatened(int island, BotGovernor bot)
+    {
+        foreach (var boat in settlements[island].Boats)
+        {
+            if (InDock(boat)) continue;
+            if (HurricaneApproaching(boat.Position, 2 + bot.Caution)) return true;
+            if (boat.Kind != UnitKind.FishingBoat || FortCoversBoat(island, boat)) continue;
+            foreach (var actor in life.Actors)
+            {
+                if (!actor.Spawned || actor.Kind != MapLife.Kind.Pirate) continue;
+                Vector2 offset = boat.Position - actor.Position;
+                if (Vector2.Dot(offset, MapLife.Velocity(actor)) > 0 &&
+                    offset.Length() < BoatRadius + actor.Radius + 40) return true;
+            }
+            if (tradeTruce) continue;
+            for (int rival = 0; rival < settlements.Length; rival++)
+            {
+                if (rival == island) continue;
+                foreach (var other in settlements[rival].Boats)
+                {
+                    if (other.Kind != UnitKind.PatrolBoat) continue;
+                    Vector2 offset = boat.Position - other.Position;
+                    if (offset.Length() < 2 * BoatRadius + BoatSpeed && Vector2.Dot(offset, bot.Observe(other)) > 0)
+                    {
+                        bot.RememberThreat(rival);
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private Vector2 Intercept(Vector2 start, Vector2 target, Vector2 velocity)
+    {
+        float time = Math.Min(2.5f, Vector2.Distance(start, target) / BoatSpeed);
+        Vector2 lead = target + velocity * time;
+        return Navigable(lead) && ClearPassage(target, lead) ? lead : target;
+    }
+
+    private Vector2? NearbyHarbor(Vector2 position, float seconds)
+    {
+        Vector2? best = null;
+        float distance = BoatSpeed * seconds;
+        for (int i = 0; i < dockAreas.Length; i++)
+        {
+            if (DockCenter(i) is not Vector2 port) continue;
+            float travel = Vector2.Distance(position, port);
+            if (travel >= distance || !ClearPassage(position, port)) continue;
+            best = port;
+            distance = travel;
+        }
+        return best;
+    }
+
     private float PlanBotSailing(int island, BotGovernor bot)
     {
         Vector2 previousHeading = Vector2.Zero;
@@ -244,15 +398,22 @@ internal sealed partial class MatchScreen
         float planDelay = fleet.Count > 1 ? FishingPlanInterval : 1.25f;
         var committedBoat = bot.Helm == null || bot.HelmCommitmentRemaining > 0 ? bot.BoatTarget : null;
         bool lonePatrol = fleet is [{ Kind: UnitKind.PatrolBoat }];
-        bool huntingPirates = bot.PirateHuntRemaining > 0;
+        bool bounty = home.Rules.HasFlag(MatchRule.PirateBounties);
+        bool huntingPirates = bot.PirateHuntRemaining > 0 || bounty;
+        var escort = PlanEscort(island, bot);
+        float lookahead = 2.5f + 2 * bot.Caution;
         bool needsPatrol = bot.NeedsPatrolBoat(home);
         Vector2? launch = needsPatrol && home.Gold >= Settlement.Cost(UnitKind.PatrolBoat)
             ? DockCenter(island) : null;
         for (int index = 0; index < fleet.Count; index++)
         {
             var boat = fleet[index];
-            // A nearby threat can otherwise keep pulling the cursor back to a fleeing fisher.
-            if (bot.RetaliationTarget != null && !needsPatrol && boat.Kind == UnitKind.FishingBoat) continue;
+            bool hurricane = HurricaneApproaching(boat.Position, lookahead);
+            if (hurricane && InDock(boat))
+            {
+                planDelay = FishingPlanInterval;
+                continue;
+            }
             if (launch is Vector2 port && Overlaps(boat.Position, port, BoatRadius * 2))
             {
                 // Move our own boat out of the launch area even if there are no fish to chase.
@@ -269,7 +430,12 @@ internal sealed partial class MatchScreen
             Vector2 goal = boat.Position;
             float goalScore = float.NegativeInfinity;
             bool fishing = boat.Kind == UnitKind.FishingBoat;
-            bool waiting = committedBoat != null && boat != committedBoat;
+            bool screening = boat == escort.Patrol && escort.Fisher != null;
+            bool holdForCatch = fishing && bot.RisksLastCatch(FishingInterval - fishingClock)
+                && life.Actors.Any(a => a.Spawned && a.Kind == MapLife.Kind.Fish &&
+                    Overlaps(boat.Position, a.Position, a.Radius + BoatRadius));
+            bool waiting = committedBoat != null && boat != committedBoat ||
+                fishing && bot.RetaliationTarget != null && !needsPatrol;
             bool canShare = waiting && fishing && bot.Helm?.Kind == UnitKind.FishingBoat;
             bool onFish = false, canHoldPosition = false;
             if (fishing && (!waiting || canShare))
@@ -281,8 +447,8 @@ internal sealed partial class MatchScreen
                     if (!Overlaps(boat.Position, school.Position, reach)) continue;
                     onFish = true;
                     // Allow an extra planning step to move the cursor to a waiting fisher.
-                    float lookahead = FishingHoldLookahead + (canShare ? SharedFishingPlanInterval : 0);
-                    Vector2 futureCenter = school.Position + MapLife.Velocity(school) * lookahead;
+                    float holdTime = FishingHoldLookahead + (canShare ? SharedFishingPlanInterval : 0);
+                    Vector2 futureCenter = school.Position + MapLife.Velocity(school) * holdTime;
                     if (Overlaps(boat.Position, futureCenter, reach))
                     {
                         canHoldPosition = true;
@@ -299,15 +465,45 @@ internal sealed partial class MatchScreen
                 if (score > goalScore) (goal, goalScore) = (point, score);
             }
 
+            if (hurricane && NearbyHarbor(boat.Position, lookahead) is Vector2 haven)
+            {
+                SailTo(haven, 7);
+                planDelay = bot.ReactionTime;
+            }
+            if (boat == escort.Fisher && !holdForCatch && escort.Retreat is Vector2 escape)
+            {
+                SailTo(escape, 5.7f);
+                planDelay = bot.ReactionTime;
+            }
+            if (screening && escort.Station is Vector2 station && (escort.Urgent || !waiting))
+            {
+                SailTo(station, escort.Urgent ? 4.8f : 1.5f);
+                planDelay = bot.ReactionTime;
+            }
             foreach (var actor in life.Actors)
             {
                 if (!actor.Spawned) continue;
                 float clearance = actor.Radius + BoatRadius;
-                if (actor.Kind == MapLife.Kind.Hurricane || fishing && actor.Kind == MapLife.Kind.Pirate)
+                if (actor.Kind == MapLife.Kind.Hurricane || fishing && actor.Kind == MapLife.Kind.Pirate &&
+                    !holdForCatch && !ShelteredFromAttack(island, boat) &&
+                    !(boat == escort.Fisher && escort.Patrol != null &&
+                      Overlaps(boat.Position, escort.Patrol.Position, BoatRadius * 4)))
                 {
                     Vector2 velocity = MapLife.Velocity(actor);
                     if (Vector2.Distance(boat.Position, actor.Position) < clearance + BoatSpeed + velocity.Length() + 25)
                         hazards.Add((actor.Position, velocity, clearance));
+                }
+                if (!fishing && actor.Kind == MapLife.Kind.Pirate)
+                {
+                    Vector2 velocity = MapLife.Velocity(actor);
+                    bool defend = screening && Vector2.Distance(escort.Fisher.Position, actor.Position) < clearance + 100
+                        && Vector2.Dot(escort.Fisher.Position - actor.Position, velocity) > 0;
+                    bool hunt = huntingPirates || !lonePatrol && (!dangerousWaters || bot.Caution < 0.5f);
+                    if (defend || !waiting && hunt && (!screening || bot.Overconfident || bounty && !escort.Urgent))
+                    {
+                        SailTo(Intercept(boat.Position, actor.Position, velocity), defend ? 4 : bounty ? 2.5f : 1);
+                        planDelay = bot.ReactionTime;
+                    }
                 }
                 if (waiting)
                 {
@@ -320,7 +516,8 @@ internal sealed partial class MatchScreen
                     FishingSpot(actor, clearance, island, index, boat.Position) is Vector2 spot)
                 {
                     // On a shared school, help the boat falling furthest behind first.
-                    float priority = 2;
+                    float priority = 2 - bot.FishingRisk(spot) - bot.CompetitionAt(spot, settlements);
+                    if (priority <= 0 || HurricaneApproaching(spot, lookahead)) continue;
                     if (waiting)
                     {
                         Vector2 future = actor.Position + MapLife.Velocity(actor) * FishingHoldLookahead;
@@ -328,29 +525,29 @@ internal sealed partial class MatchScreen
                     }
                     SailTo(spot, priority);
                 }
-                if (!fishing && actor.Kind == MapLife.Kind.Pirate && (!lonePatrol || huntingPirates))
-                {
-                    SailTo(actor.Position, 1);
-                    if (huntingPirates) planDelay = 0.25f;
-                }
             }
             for (int rival = 0; rival < settlements.Length; rival++)
             {
                 if (rival == island) continue;
                 foreach (var other in settlements[rival].Boats)
                 {
-                    if (!tradeTruce && fishing && other.Kind == UnitKind.PatrolBoat &&
-                        Vector2.Distance(other.Position, boat.Position) < BoatRadius * 2 + BoatSpeed + 25)
-                        hazards.Add((other.Position, Vector2.Zero, BoatRadius * 2));
+                    Vector2 velocity = bot.Observe(other);
+                    if (!tradeTruce && fishing && !ShelteredFromAttack(island, boat) && other.Kind == UnitKind.PatrolBoat &&
+                        Vector2.Distance(other.Position, boat.Position) < BoatRadius * 2 + BoatSpeed * 2 + 25)
+                        hazards.Add((other.Position, velocity, BoatRadius * 2 + 12 * bot.Caution));
+                    if (!fishing && other.Kind == UnitKind.PatrolBoat && patrolBoatBehavior == PatrolBoatBehavior.Modern &&
+                        bot.Overconfident && !waiting && Vector2.Distance(boat.Position, other.Position) < BoatSpeed * 1.5f)
+                        SailTo(Intercept(boat.Position, other.Position, velocity), 3.5f);
                     if (waiting) continue;
                     if (!fishing && other == bot.RetaliationTarget)
                     {
-                        SailTo(other.Position, 5);
+                        SailTo(Intercept(boat.Position, other.Position, velocity), 5);
                         planDelay = 0.25f;
                     }
                     if (!tradeTruce && !fishing && bot.HuntsFishingBoats && other.Kind == UnitKind.FishingBoat &&
-                        !ShelteredFromAttack(rival, other) && !bot.SparesFishingBoat(boat, settlements[rival], other))
-                        SailTo(other.Position, 3);
+                        !ShelteredFromAttack(rival, other) && !bot.SparesFishingBoat(boat, rival, other) &&
+                        CutOffFisher(boat.Position, rival, other, velocity) is Vector2 cutoff)
+                        SailTo(cutoff, 3);
                 }
             }
             if (hazards.Count > 0)
@@ -359,7 +556,7 @@ internal sealed partial class MatchScreen
                 if (DodgeCourse(boat.Position, goal, boat == bot.Helm ? previousHeading : Vector2.Zero, hazards) is Vector2 detour)
                 {
                     goal = detour;
-                    goalScore = 6 - hazards.Min(h => Vector2.Distance(boat.Position, h.Position) - h.Radius) / BoatSpeed;
+                    goalScore = Math.Max(goalScore, 6 - hazards.Min(h => Vector2.Distance(boat.Position, h.Position) - h.Radius) / BoatSpeed);
                     // Finish dodging when two boats are in similar danger.
                     if (boat == committedBoat) goalScore += 0.35f;
                 }
@@ -367,8 +564,10 @@ internal sealed partial class MatchScreen
             if (goalScore > best) (target, destination, best) = (boat, goal, goalScore);
         }
         if (target != null) PlotCourse(target.Position, destination, bot.Route);
+        if (bot.Helm == escort.Patrol && bot.Helm != null && bot.Route.Count == 0)
+            bot.HelmCommitmentRemaining = 0;
         // A lone PT boat with no route lets the bot return to its idle decisions.
-        if (lonePatrol && bot.Route.Count == 0) bot.ReleaseHelm();
+        if (bot.Route.Count == 0 && (lonePatrol || bot.Helm != null && InDock(bot.Helm))) bot.ReleaseHelm();
         // Stay at the helm while waiting for a new course.
         bot.BoatTarget = bot.Route.Count > 0 ? target : bot.Helm;
         return bot.BoatTarget?.Kind == UnitKind.FishingBoat ? Math.Min(planDelay, FishingPlanInterval) : planDelay;
@@ -454,19 +653,30 @@ internal sealed partial class MatchScreen
         return best;
     }
 
-    private void DrawBotCursors(SpriteBatch batch, float renderScale)
+    private void DrawBotCursors(SpriteBatch batch, float renderScale, TimeSpan now)
     {
         if (Finished) return;
         for (int island = 0; island < bots.Length; island++)
         {
             BotGovernor bot = bots[island];
             if (bot == null || bot.Helm != null) continue;
-            if (bot.PendingPurchase is BotGovernor.PurchaseOrder order && !Settlement.IsBoat(order.Kind) &&
-                bot.Cursor == IslandCellCenter(order.Island, order.Cell))
+            if (bot.PendingPurchase is BotGovernor.PurchaseOrder order && !Settlement.IsBoat(order.Kind))
             {
-                buildWheel.DrawUnit(batch, order.Kind, bot.Cursor, TileSize, renderScale, preview: true);
-                foreach (Point cell in order.ExtraCrops)
-                    buildWheel.DrawUnit(batch, UnitKind.Crop, IslandCellCenter(island, cell), TileSize, renderScale, preview: true);
+                void DrawPreviewCell(Point cell)
+                {
+                    if (order.ExtraCrops.Length > 0)
+                        DrawCellHighlight(batch, islands[order.Island], origins[order.Island], cell, now, Color.White);
+                    buildWheel.DrawUnit(batch, order.Kind, IslandCellCenter(order.Island, cell), TileSize, renderScale, preview: true);
+                }
+
+                if (bot.InspectionWait > 0 && order.InspectFirst is Point candidate &&
+                    bot.Cursor == IslandCellCenter(order.Island, candidate))
+                    DrawPreviewCell(candidate);
+                if (bot.PreviewCells > 0)
+                {
+                    DrawPreviewCell(order.Cell);
+                    for (int i = 1; i < bot.PreviewCells; i++) DrawPreviewCell(order.ExtraCrops[i - 1]);
+                }
             }
             DrawCursor(batch, bot.Cursor, IslandColor(island), renderScale);
         }

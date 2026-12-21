@@ -33,6 +33,7 @@ internal sealed partial class MatchScreen
     public const int WeatherDamageIntervalSeconds = 2;
     public const int StormDamagePercent = 10;
     private int secondsSinceWeatherDamageCheck;
+    private const float FishingInterval = 3;
     private float fishingClock;
     private GameSound nextFishingSound = GameSound.Fish1;
     private int BoatRadius => Math.Max(4, (int)MathF.Ceiling(TileSize / 2));
@@ -164,6 +165,7 @@ internal sealed partial class MatchScreen
         {
             if (bot == null) continue;
             bot.Cursor = bot.Helm?.Position ?? Remap(bot.Cursor);
+            bot.ResizeMap(Remap);
             bot.NavigationDelay = 0;
         }
     }
@@ -333,7 +335,7 @@ internal sealed partial class MatchScreen
         var bot = bots[island];
         if (bot == null) return;
         if (bot.BoatTarget == boat) bot.ReleaseHelm();
-        if (boat.Kind == UnitKind.FishingBoat) bot.RecordFishingLoss();
+        if (boat.Kind == UnitKind.FishingBoat) bot.RecordFishingLoss(boat.Position);
         if (rival is int enemy)
             bot.RetaliateAgainst(enemy, round, patrolBoatBehavior == PatrolBoatBehavior.Modern ? attacker : null);
     }
@@ -414,7 +416,7 @@ internal sealed partial class MatchScreen
     {
         weatherClock += seconds;
         fishingClock += seconds;
-        bool weatherTick = weatherClock >= 1, fishingTick = fishingClock >= 3;
+        bool weatherTick = weatherClock >= 1, fishingTick = fishingClock >= FishingInterval;
         float roll = weatherTick ? simulationRandom.NextSingle() : 1;
         bool damageTick = false;
         if (weatherTick)
@@ -453,6 +455,7 @@ internal sealed partial class MatchScreen
                 if (actor.Kind == MapLife.Kind.Fish)
                 {
                     fleet.CatchFish();
+                    bots[owner]?.RecordCatch(GridCellAt(owner, boat.Position));
                     caughtFish = true;
                 }
                 else if (!ShelteredFromAttack(owner, boat) && !fleet.Boats.Exists(b => b.Kind == UnitKind.PatrolBoat &&
@@ -480,7 +483,7 @@ internal sealed partial class MatchScreen
                     if (enemy == owner) continue;
                     var attacker = settlements[enemy].Boats.Find(b => b.Kind == UnitKind.PatrolBoat &&
                         Overlaps(b.Position, boat.Position, BoatRadius * 2) &&
-                        bots[enemy]?.SparesFishingBoat(b, settlements[owner], boat) != true);
+                        bots[enemy]?.SparesFishingBoat(b, owner, boat) != true);
                     if (attacker == null) continue;
                     SinkBoat(owner, i, enemy, attacker);
                     boatSunk = true;
@@ -494,9 +497,11 @@ internal sealed partial class MatchScreen
 
     private bool ShelteredFromAttack(int owner, Settlement.Boat boat) => InDock(boat) || FortCoversBoat(owner, boat);
 
+    private float FortReach(int owner) => (settlements[owner].FortProtectionRadius + 0.5f) * TileSize + BoatRadius;
+
     private bool FortCoversBoat(int owner, Settlement.Boat boat)
     {
-        float reach = (settlements[owner].FortProtectionRadius + 0.5f) * TileSize + BoatRadius;
+        float reach = FortReach(owner);
         foreach (var (cell, building) in settlements[owner].Buildings)
         {
             if (building.Kind != UnitKind.Fort) continue;
@@ -520,6 +525,7 @@ internal sealed partial class MatchScreen
             if (stormDamage || (hurricane && roll < 0.3f))
             {
                 settlement.DestroyStructure(cell);
+                bots[owner]?.RecordDamage(building.Kind, cell);
                 if (building.Kind != UnitKind.Rebel)
                     settlement.WeatherStructuresLost++;
                 settlement.Population = Math.Max(0, settlement.Population - simulationRandom.Next(102));

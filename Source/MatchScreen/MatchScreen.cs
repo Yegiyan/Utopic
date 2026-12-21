@@ -431,6 +431,7 @@ internal sealed partial class MatchScreen : IDisposable
                 bool rebelDamage = false;
                 foreach (var owner in settlements)
                     rebelDamage |= owner.EndRound(simulationRandom);
+                foreach (var bot in bots) bot?.ReviewRound(settlements);
                 if (rebelDamage)
                     playSound?.Invoke(GameSound.RebelDestroy);
                 if (round < roundCount)
@@ -731,7 +732,7 @@ internal sealed partial class MatchScreen : IDisposable
         life.Draw(batch, MapLife.DrawLayer.Pirates, renderScale);
         DrawBoats(batch, UnitKind.PatrolBoat, renderScale);
         life.Draw(batch, MapLife.DrawLayer.Weather, renderScale, spriteScale: 0.5f, hurricaneMultiplier: 2.5f);
-        DrawBotCursors(batch, renderScale);
+        DrawBotCursors(batch, renderScale, now);
         DrawFortProtectionOverlay(batch, now);
         DrawRemoteCursors(batch, renderScale);
         DrawBoatSelection(batch, renderScale);
