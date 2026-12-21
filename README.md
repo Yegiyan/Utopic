@@ -1,0 +1,58 @@
+# Utopic
+
+Utopic is a real-time island strategy game for one to four players, inspired by *Utopia* (1981) for the Intellivision.
+
+You start your term as governor with 1,000 people and, by default, 100 gold. A factory brings in steady income but raises mortality. A fishing boat can feed your island and earn gold, provided you can steer it past the pirates and get it home before a hurricane hits.
+
+Each round, your island earns points for food, housing, economic output, schools, and hospitals. **The highest total score at the end of the term wins.**
+
+## Ways to play
+
+- **Local play** — Take on a bot, share a keyboard with a friend, or add gamepads for up to four players on one screen.
+- **Network play** — Host a match or join by invite. Players, bots, and observers share four slots. See the [network play guide](NETWORK.md) for LAN and internet setup.
+- **Custom matches** — Play on the classic islands or reuse a seed to revisit a generated map. Adjust the length of your term, choose bot strategies, and try rules like **Bountiful Seas** for double fishing income or **Hurricane Season** for more frequent hurricanes.
+- **Match history** — Watch a replay or compare round-by-round graphs to see when the lead changed hands.
+
+## Run from source
+
+Utopic uses C# and MonoGame with the Vulkan graphics backend. You'll need the .NET 9 SDK and a Vulkan-capable graphics driver.
+
+```sh
+git clone https://github.com/Yegiyan/Utopic.git
+cd Utopic
+dotnet tool restore
+dotnet run --project Utopic.csproj
+```
+
+If you've already cloned the repository, run the last two commands from the folder containing `Utopic.csproj`.
+
+## Your first round
+
+Choose **Play → Local Play → Start Match** to face a bot with the default settings. A term lasts 20 rounds of 60 seconds each.
+
+1. **Plant two crops.** Select an empty tile on your island to open the build wheel. Choose **Crops** and repeat on a second tile. At 3 gold each, the two plots feed your starting population for 6 gold. Replant as they expire.
+2. **Build housing.** Spend 60 gold to house 500 people. You'll have 34 gold left.
+3. **Launch a fishing boat.** Spend 25 gold, select the boat, and steer it toward a school of fish. Watch for pirates and head back to the harbor when a hurricane approaches.
+
+Open **How to Play** in the game for building costs, weather effects, and boat controls.
+
+## Default controls
+
+| Action | Player 1 | Player 2 | Gamepad |
+| --- | --- | --- | --- |
+| Move or steer | W A S D | Arrow keys | Left stick or D-pad |
+| Select, buy, or release a boat | Space | Enter | A |
+| Show map details | Hold Left Ctrl | Hold Right Ctrl | Hold RB or Y |
+| Move at half speed | Hold Left Alt | Hold Right Alt | Hold LT or LB |
+| Cancel | Esc | Backspace | B |
+| Pause or open the match menu | Esc | Backspace | Start or Back |
+
+With the mouse, click land to build, drag across tiles to build in bulk, or click a boat to steer it. Right-click to release the boat. In network play, opening the match menu leaves the clock running.
+
+## Credits
+
+Created by Hike and Codex. Based on *Utopia* (1981) from Intellivision Productions, Inc.
+
+- **Graphics and design** — Don Daglow
+- **Sound** — Russ Lieblick
+- **Special thanks** to Geoff Ramsey and Burnie Burns for inspiring this project.
