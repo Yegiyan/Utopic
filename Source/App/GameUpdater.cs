@@ -32,7 +32,11 @@ internal sealed class GameUpdater : IDisposable
         if (!UpdateInstaller.IsStandalone) return;
         stop = new(TimeSpan.FromSeconds(10));
         var token = stop.Token;
-        check = Task.Run(() => GameUpdate.CheckAsync(client, version, RuntimeInformation.RuntimeIdentifier, token));
+        check = Task.Run(() =>
+        {
+            UpdateInstaller.MoveLegacyBackup();
+            return GameUpdate.CheckAsync(client, version, RuntimeInformation.RuntimeIdentifier, token);
+        });
     }
 
     public void Begin()
@@ -69,7 +73,7 @@ internal sealed class GameUpdater : IDisposable
         if (download.IsCompletedSuccessfully) return true;
         Hint = download.Exception?.GetBaseException() switch
         {
-            UnauthorizedAccessException => "Move Utopic to a writable folder",
+            UnauthorizedAccessException => "Check game and backup permissions",
             InvalidDataException => "Verification failed. Try again.",
             _ when download.IsCanceled && cancelling => "Restarts Utopic",
             _ => "Update failed. Try again."

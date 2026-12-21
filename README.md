@@ -25,7 +25,9 @@ Each round, your island earns points for food, housing, economic output, schools
 
 Standalone builds check [GitHub Releases](https://github.com/Yegiyan/Utopic/releases/latest) once at startup. If a newer build is available for your system, choose **Update to …** below **Exit** on the main menu. Select the button again or press Esc to cancel the download. You can still play offline.
 
-Utopic checks the download size and SHA-256 digest, closes, and restarts with the new version. Keep the game in a folder you can write to. The previous executable stays beside it as `Utopic.exe.utopic-previous` on Windows. To recover it manually, close the game and rename the backup to `Utopic-old.exe`. Settings and replays stay in Saved Games.
+Utopic checks the download size and SHA-256 digest, closes, and restarts with the new version. Keep the game in a folder you can write to.
+
+Each update saves the old executable in `Saved Games\Utopic\Backup` under your user profile. Backups include the version and date in the filename. Utopic also moves any earlier `.utopic-previous` backup there on startup. To restore a version, close the game and copy the desired backup to your game folder as `Utopic.exe` on Windows or `Utopic` on Linux and macOS. Settings and replays stay in Saved Games.
 
 ## Run from source
 
