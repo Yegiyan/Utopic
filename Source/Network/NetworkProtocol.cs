@@ -52,7 +52,7 @@ internal abstract record NetworkMessage;
 
 internal sealed record Hello(int Version, string Token, string Name) : NetworkMessage
 {
-    public const int Protocol = 6;
+    public const int Protocol = 8;
     public static bool ValidName(string name) => name is { Length: <= MatchOptions.MaxPlayerNameLength } &&
         name.All(c => c is >= ' ' and <= '~');
 }

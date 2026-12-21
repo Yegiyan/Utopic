@@ -12,6 +12,8 @@ internal sealed partial class MatchScreen
     private Settlement[] settlements;
     private bool tradeTruce;
     private bool dangerousWaters, legacyPirateCombat;
+    private int rulesVersion = ReplayHeader.CurrentVersion;
+    private bool LegacyHurricaneDamage => rulesVersion < 5;
     private Random simulationRandom;
     private PatrolBoatBehavior patrolBoatBehavior;
     private Random patrolBoatRandom;
@@ -32,6 +34,7 @@ internal sealed partial class MatchScreen
     private double weatherClock;
     public const int WeatherDamageIntervalSeconds = 2;
     public const int StormDamagePercent = 10;
+    public const int HurricaneDamagePercent = 50;
     private int secondsSinceWeatherDamageCheck;
     private const float FishingInterval = 3;
     private float fishingClock;
@@ -412,8 +415,43 @@ internal sealed partial class MatchScreen
         return engaged;
     }
 
+    private bool SinkOverlappingPirates(MapLife.Actor weather)
+    {
+        bool destroyed = false;
+        foreach (var pirate in life.Actors)
+        {
+            if (!pirate.Spawned || pirate.Kind != MapLife.Kind.Pirate ||
+                !Overlaps(pirate.Position, weather.Position, pirate.Radius + weather.Radius)) continue;
+            life.SinkPirate(pirate);
+            destroyed = true;
+        }
+        return destroyed;
+    }
+
+    private void ApplyHurricaneContact(MapLife.Actor hurricane)
+    {
+        bool destroyed = SinkOverlappingPirates(hurricane);
+        for (int owner = 0; owner < settlements.Length; owner++)
+        {
+            var boat = simulationIslands[owner]?.SelectedBoat ?? bots[owner]?.Helm;
+            if (boat == null || InDock(boat) ||
+                !Overlaps(boat.Position, hurricane.Position, hurricane.Radius + BoatRadius)) continue;
+            int index = settlements[owner].Boats.IndexOf(boat);
+            if (index < 0) continue;
+            SinkBoat(owner, index);
+            destroyed = true;
+        }
+        if (destroyed) playSound?.Invoke(GameSound.HurricaneDestroy);
+    }
+
     private void UpdateInteractions(float seconds)
     {
+        // Resolve contact before pirates can attack or fishing boats can catch fish.
+        if (!LegacyHurricaneDamage)
+            foreach (var actor in life.Actors)
+                if (actor.Spawned && actor.Kind == MapLife.Kind.Hurricane)
+                    ApplyHurricaneContact(actor);
+
         weatherClock += seconds;
         fishingClock += seconds;
         bool weatherTick = weatherClock >= 1, fishingTick = fishingClock >= FishingInterval;
@@ -515,6 +553,9 @@ internal sealed partial class MatchScreen
     {
         var settlement = settlements[owner];
         bool hurricane = weather.Kind == MapLife.Kind.Hurricane && damageTick;
+        bool hurricaneDamage = hurricane && roll < HurricaneDamagePercent / 100f;
+        bool damageStructures = rulesVersion < 6 ? hurricane && roll < 0.3f : hurricaneDamage;
+        bool damageBoats = rulesVersion < 6 ? hurricane && roll < 0.1f : hurricaneDamage;
         bool stormDamage = weather.Kind == MapLife.Kind.Storm && damageTick && roll < StormDamagePercent / 100f;
         bool wateredCrops = false;
         bool destroyed = false;
@@ -522,7 +563,7 @@ internal sealed partial class MatchScreen
         {
             if (!Overlaps(weather.Position, IslandCellCenter(owner, cell), weather.Radius + TileSize / 2)) continue;
             wateredCrops |= building.Kind == UnitKind.Crop;
-            if (stormDamage || (hurricane && roll < 0.3f))
+            if (stormDamage || damageStructures)
             {
                 settlement.DestroyStructure(cell);
                 bots[owner]?.RecordDamage(building.Kind, cell);
@@ -536,21 +577,16 @@ internal sealed partial class MatchScreen
         {
             var boat = settlement.Boats[i];
             if (!Overlaps(boat.Position, weather.Position, weather.Radius + BoatRadius) || InDock(boat)) continue;
-            bool steered = boat == simulationIslands[owner]?.SelectedBoat || bots?[owner]?.Helm == boat;
-            if (stormDamage || (hurricane && (roll < 0.1f || steered)))
+            bool legacySteered = LegacyHurricaneDamage &&
+                (boat == simulationIslands[owner]?.SelectedBoat || bots[owner]?.Helm == boat);
+            if (stormDamage || damageBoats || (hurricane && legacySteered))
             {
                 SinkBoat(owner, i);
                 destroyed = true;
             }
         }
-        if (hurricane || stormDamage)
-            foreach (var pirate in life.Actors)
-                if (pirate.Spawned && pirate.Kind == MapLife.Kind.Pirate &&
-                    Overlaps(pirate.Position, weather.Position, pirate.Radius + weather.Radius))
-                {
-                    life.SinkPirate(pirate);
-                    destroyed = true;
-                }
+        if (stormDamage || (hurricane && LegacyHurricaneDamage))
+            destroyed |= SinkOverlappingPirates(weather);
         if (wateredCrops)
             playSound?.Invoke(GameSound.RainCrops);
         if (destroyed)

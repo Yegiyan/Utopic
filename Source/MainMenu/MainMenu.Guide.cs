@@ -154,7 +154,7 @@ internal sealed partial class MainMenu
             $"Waters crops and has a {MatchScreen.StormDamagePercent}% chance",
             $"every {interval} seconds to destroy", "boats and buildings in its path");
         Entry(320, MapLife.HurricaneSprite((int)(time * 6)), "HURRICANE",
-            $"Damage checks every {interval} seconds", "A boat you steer sinks if caught",
-            "Boats in harbors are safe");
+            "Pirates and steered boats sink", "on contact. Harbors are safe",
+            $"Anchored boats and buildings risk {MatchScreen.HurricaneDamagePercent}% loss every {interval}s");
     }
 }

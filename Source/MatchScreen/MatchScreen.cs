@@ -162,6 +162,7 @@ internal sealed partial class MatchScreen : IDisposable
         tradeTruce = rules.HasFlag(MatchRule.TradeTruce);
         dangerousWaters = rules.HasFlag(MatchRule.Privateers);
         legacyPirateCombat = replay?.Version == 1;
+        rulesVersion = replay?.Version ?? ReplayHeader.CurrentVersion;
         settlements = new Settlement[islands.Length];
         goldCounters = new GoldCounter[islands.Length];
         bots = new BotGovernor[islands.Length];

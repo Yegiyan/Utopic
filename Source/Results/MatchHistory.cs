@@ -20,7 +20,7 @@ internal sealed record ReplaySetup(int Width, string Seed, bool Classic, int Sol
 internal sealed record ReplayHeader(int Version, DateTimeOffset Ended, ReplaySetup Setup, IslandResult[] Islands,
     int ElapsedSeconds, string GameVersion = null)
 {
-    public const int CurrentVersion = 4;
+    public const int CurrentVersion = 6;
     public bool EndedEarly => ElapsedSeconds < Setup.Values[MatchOptions.RoundCountIndex] * Setup.Values[MatchOptions.RoundLengthIndex];
 
     public MatchResults Results()
