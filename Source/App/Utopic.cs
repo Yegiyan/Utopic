@@ -9,7 +9,7 @@ namespace Utopic;
 
 public partial class Utopic : Game
 {
-    internal const string GameVersion = "2.0 RC";
+    internal const string GameVersion = "2.0";
 
     private readonly GraphicsDeviceManager graphics;
     private SpriteBatch spriteBatch;
@@ -117,6 +117,12 @@ public partial class Utopic : Game
 
     protected override void Update(GameTime gameTime)
     {
+        if (mainMenu.Updates.ReadyToRestart())
+        {
+            Exit();
+            return;
+        }
+
         // Wait for a windowed frame to finish before switching the native display.
         if (restoreFullscreen && hasDrawn && IsActive)
         {
@@ -324,7 +330,9 @@ public partial class Utopic : Game
                 showKeyboardFocus = true;
                 break;
             case Screen.Menu:
-                if (gamePadBackPressed)
+                if (mainMenu.Updates.Busy)
+                    mainMenu.Updates.Cancel();
+                else if (gamePadBackPressed)
                     Exit();
                 return;
             case Screen.Mutators:
@@ -417,6 +425,14 @@ public partial class Utopic : Game
         bool moved = mouse.Position != previousMouse.Position;
         if (moved || clicked) showKeyboardFocus = false;
         if (clicked) heldStepper = null;
+        if (mainMenu.Updates.Busy)
+        {
+            // Stay on the home screen until the player cancels or the game restarts.
+            if (Pressed(keyboard, Keys.Enter) || Pressed(keyboard, Keys.Space) ||
+                clicked && mainMenu.HitTest(screen, width, pointer) == selected)
+                mainMenu.Updates.Cancel();
+            return;
+        }
         if (screen == Screen.MatchHistory)
         {
             UpdateHistory(keyboard, width, pointer, clicked);
@@ -1309,6 +1325,7 @@ public partial class Utopic : Game
                 break;
             case MenuAction.ReturnToResults: Show(Screen.MatchResults); break;
             case MenuAction.Exit: Exit(); break;
+            case MenuAction.Update: mainMenu.Updates.Begin(); break;
             case MenuAction.Fullscreen: ToggleFullscreen(); break;
             case MenuAction.Back:
                 if (screen == Screen.MatchResults && historySelection >= 0) ReturnToHistory();

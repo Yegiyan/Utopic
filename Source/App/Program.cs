@@ -1,6 +1,8 @@
 using System;
 using System.Runtime.InteropServices;
 
+if (Utopic.UpdateInstaller.TryInstall(args)) return;
+
 if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 15063))
 {
     // A DLL launch inherits the host's DPI settings instead of Utopic.exe's manifest.

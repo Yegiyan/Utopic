@@ -353,11 +353,12 @@ internal sealed partial class MainMenu
         _ => MenuAction.About
     };
 
-    private static string HomeLabel(MenuAction action, bool? networkHost = null) => action switch
+    private string HomeLabel(MenuAction action, bool? networkHost = null) => action switch
     {
         MenuAction.HowToPlay => "HOW TO PLAY",
         MenuAction.LeaveMatch => networkHost == false ? "LEAVE MATCH" : "END MATCH",
         MenuAction.MatchHistory => "MATCH HISTORY",
+        MenuAction.Update => Updates.Label,
         _ => action.ToString().ToUpperInvariant()
     };
     public int DetailIndex => Array.IndexOf(MenuRoot == Screen.Paused ? PauseActions : HomeActions, DetailAction);
@@ -400,8 +401,12 @@ internal sealed partial class MainMenu
                 if (i == origin) continue;
                 MenuAction action = actions[i];
                 Rectangle bounds = ButtonBounds(width, i, MenuRoot);
-                DrawHomeButton(batch, bounds, action, HomeLabel(action, networkHost), true, onMenu && i == highlighted,
-                    visibility: MenuRoot == Screen.Paused ? 1 - fade : 1);
+                bool enabled = !Updates.Busy || action == MenuAction.Update;
+                DrawHomeButton(batch, bounds, action, HomeLabel(action, networkHost), enabled,
+                    enabled && onMenu && i == highlighted, visibility: MenuRoot == Screen.Paused ? 1 - fade : 1);
+                if (action == MenuAction.Update)
+                    DrawCentered(batch, smallFont, Updates.Hint, bounds.Center.X, bounds.Bottom + 7, HomeAccent * (1 - fade),
+                        Math.Min(1.15f, bounds.Width / smallFont.MeasureString(Updates.Hint).X));
                 if (action == MenuAction.LeaveMatch && networkHost.HasValue && onMenu && i == highlighted)
                     DrawCentered(batch, smallFont, networkHost.Value ? "Ends the match for everyone" :
                         network.Room.Watching ? "Stop observing this match" : "A bot will take over your island", bounds.Center.X, bounds.Bottom + 12, VictoryGold * (1 - fade));
@@ -424,8 +429,8 @@ internal sealed partial class MainMenu
                 DrawAbout(batch, panel);
         }
         int buttonIndex = onMenu ? origin : Actions(screen).Length - 1;
-        bool active = focus >= 0 ? focus == buttonIndex : button.Contains(pointer);
-        DrawHomeButton(batch, button, DetailAction, title, true, active, DetailTravel);
+        bool active = !Updates.Busy && (focus >= 0 ? focus == buttonIndex : button.Contains(pointer));
+        DrawHomeButton(batch, button, DetailAction, title, !Updates.Busy, active, DetailTravel);
     }
 
     private static Rectangle PlayRow(Rectangle panel, int index) =>
@@ -562,8 +567,10 @@ internal sealed partial class MainMenu
     private void DrawHomeButton(SpriteBatch batch, Rectangle bounds, MenuAction? action, string label, bool enabled,
         bool active, float back = 0, float visibility = 1, bool smallLabel = false)
     {
-        float gold = action is MenuAction.Play or MenuAction.Resume ? 1 : MathHelper.SmoothStep(0, 1, (back - 0.25f) * 2);
+        float gold = enabled && action is (MenuAction.Play or MenuAction.Resume)
+            ? 1 : MathHelper.SmoothStep(0, 1, (back - 0.25f) * 2);
         Color edge = active ? Text : Color.Lerp(enabled ? HomeEdge : PanelBorder, new Color(255, 235, 156), gold);
+        if (action == MenuAction.Update && !active) edge = VictoryGold;
         Color blue = active ? new Color(51, 80, 156) : enabled ? HomeFace : new Color(33, 41, 83);
         Color yellow = new(248, 194, 80);
         Color face = Color.Lerp(blue, active ? Color.Lerp(yellow, edge, 0.28f) : yellow, gold);
@@ -610,6 +617,7 @@ internal sealed partial class MainMenu
             MenuAction.Settings => [0b000111000, 0b010111010, 0b011101110, 0b111000111, 0b011101110, 0b010111010, 0b000111000],
             MenuAction.About => [0b000111000, 0b000000000, 0b001111000, 0b000111000, 0b000111000, 0b000111000, 0b001111100],
             MenuAction.MatchHistory => [0b000000110, 0b000000110, 0b000110110, 0b000110110, 0b110110110, 0b110110110, 0b110110110],
+            MenuAction.Update => [0b000111000, 0b000111000, 0b011111110, 0b001111100, 0b000010000, 0b100000001, 0b111111111],
             MenuAction.Exit or MenuAction.LeaveMatch => [0b111100000, 0b100000100, 0b100000110, 0b101111111, 0b100000110, 0b100000100, 0b111100000],
             _ => []
         };

@@ -10,14 +10,14 @@ internal enum MenuAction
     Play, LocalPlay, NetworkPlay, About, Settings, Exit, Fullscreen, Back, Volume, HowToPlay, General, Units, Weather, Resume, LeaveMatch,
     Gamepad, GameplayVolume, WeatherVolume, InterfaceVolume, RoundOverVolume,
     Video, Audio, Controls, Resolution, RebelColors, IsometricIslands, Keyboard, Controller, ControlPlayer, BindKey, ResetKeys,
-    ResultsScore, ResultsGold, ResultsCensus, ViewMap, ReturnToResults, MatchHistory
+    ResultsScore, ResultsGold, ResultsCensus, ViewMap, ReturnToResults, MatchHistory, Update
 }
 
 internal sealed partial class MainMenu(Texture2D atlas, ClassicMap classicMap, SpriteFont largeFont, SpriteFont smallFont,
     GraphicsDevice device, GameSettings settings) : IDisposable
 {
     private static readonly MenuAction[] HomeActions =
-        [MenuAction.Play, MenuAction.HowToPlay, MenuAction.Settings, MenuAction.About, MenuAction.MatchHistory, MenuAction.Exit];
+        [MenuAction.Play, MenuAction.HowToPlay, MenuAction.Settings, MenuAction.About, MenuAction.MatchHistory, MenuAction.Exit, MenuAction.Update];
     private static readonly MenuAction[] PlayActions = [MenuAction.LocalPlay, MenuAction.NetworkPlay, MenuAction.Back];
     private static readonly MenuAction[] PauseActions =
         [MenuAction.Resume, MenuAction.HowToPlay, MenuAction.Settings, MenuAction.LeaveMatch];
@@ -52,10 +52,11 @@ internal sealed partial class MainMenu(Texture2D atlas, ClassicMap classicMap, S
     private readonly System.Collections.Generic.Dictionary<char, SpriteFont.Glyph> headingGlyphs = largeFont.GetGlyphs();
 
     public DisplayLayout Layout { get; set; }
+    public GameUpdater Updates { get; } = new(Utopic.GameVersion);
 
     public ReadOnlySpan<MenuAction> Actions(Screen screen) => screen switch
     {
-        Screen.Menu => HomeActions,
+        Screen.Menu => Updates.Available ? HomeActions : HomeActions.AsSpan(..^1),
         Screen.Play => PlayActions,
         Screen.Paused => PauseActions,
         Screen.About => AboutActions,
@@ -85,8 +86,11 @@ internal sealed partial class MainMenu(Texture2D atlas, ClassicMap classicMap, S
                 return GuideTab(DetailPanel(column, screen), index);
             int inset = Math.Min(column.Width / 20, (column.Width - 320) / 2);
             const int gap = 8, stride = MenuButtonHeight + gap;
-            int top = column.Center.Y - (Actions(MenuRoot).Length * stride - gap) / 2;
+            // Leave the original buttons in place when the background check finishes.
+            int rows = MenuRoot == Screen.Menu ? HomeActions.Length - 1 : PauseActions.Length;
+            int top = column.Center.Y - (rows * stride - gap) / 2;
             int y = action == MenuAction.Back ? DetailPanel(column, screen).Bottom + BackGap : top + index * stride;
+            if (action == MenuAction.Update) y += 16;
             return new Rectangle(column.Left + inset, y, column.Width - 2 * inset, MenuButtonHeight);
         }
         if (screen == Screen.MatchResults)
@@ -824,6 +828,7 @@ internal sealed partial class MainMenu(Texture2D atlas, ClassicMap classicMap, S
 
     public void Dispose()
     {
+        Updates.Dispose();
         homeIsland.Dispose();
         homeTitle.Dispose();
         unitIcons.Dispose();

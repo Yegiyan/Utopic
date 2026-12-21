@@ -21,6 +21,12 @@ Each round, your island earns points for food, housing, economic output, schools
 - **Custom matches** — Play on the classic islands or reuse a seed to revisit a generated map. Adjust the length of your term, choose bot strategies, and try rules like **Bountiful Seas** for double fishing income or **Hurricane Season** for more frequent hurricanes.
 - **Match history** — Watch a replay or compare round-by-round graphs to see when the lead changed hands.
 
+## Update the game
+
+Standalone builds check [GitHub Releases](https://github.com/Yegiyan/Utopic/releases/latest) once at startup. If a newer build is available for your system, choose **Update to …** below **Exit** on the main menu. Select the button again or press Esc to cancel the download. You can still play offline.
+
+Utopic checks the download size and SHA-256 digest, closes, and restarts with the new version. Keep the game in a folder you can write to. The previous executable stays beside it as `Utopic.exe.utopic-previous` on Windows. To recover it manually, close the game and rename the backup to `Utopic-old.exe`. Settings and replays stay in Saved Games.
+
 ## Run from source
 
 Utopic uses C# and MonoGame with the Vulkan graphics backend. You'll need the .NET 9 SDK and a Vulkan-capable graphics driver.
@@ -45,6 +51,14 @@ dotnet publish Utopic.csproj -c Release -r win-x64 -o bin/publish/win-x64
 Distribute just `bin/publish/win-x64/Utopic.exe`. For Linux or macOS, replace `win-x64` in both places with the target runtime, such as `linux-x64`, `linux-arm64`, `osx-arm64` or `osx-x64`. The executable on those platforms is named `Utopic`.
 
 MonoGame builds the files in `Content/` from source. The game reads the compiled sprites, fonts, and sounds directly from the executable, so players don't need a separate `Content` folder. Settings and replays still use the existing Saved Games folder.
+
+### Publish an in-game update
+
+1. Set `GameVersion` in `Source/App/Utopic.cs` **before publishing**. Match the GitHub tag, for example `2.0 RC` for `v2.0RC`, then `2.0` for `v2.0`. The final version sorts after its release candidates.
+2. Publish each platform as a single file. Attach the Windows x64 build as `Utopic.exe` or `Utopic-win-x64.exe`. For other runtimes use `Utopic-<runtime>`, such as `Utopic-linux-x64` or `Utopic-osx-arm64`. Windows builds use the `.exe` extension.
+3. Publish the GitHub release as **Latest**. The updater skips drafts, GitHub prereleases, archives, and assets without a SHA-256 digest. Players with a build that predates the updater need to download a standalone build once.
+
+Source runs skip the update check. Run the offline update tests with `dotnet run --project Tests/UpdateTests.csproj`.
 
 ## Your first round
 
