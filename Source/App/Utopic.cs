@@ -9,7 +9,7 @@ namespace Utopic;
 
 public partial class Utopic : Game
 {
-    internal const string GameVersion = "2.0";
+    internal const string GameVersion = "2.0 RC";
 
     private readonly GraphicsDeviceManager graphics;
     private SpriteBatch spriteBatch;
