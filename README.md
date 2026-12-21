@@ -17,7 +17,7 @@ Each round, your island earns points for food, housing, economic output, schools
 ## Ways to play
 
 - **Local play** — Take on a bot, share a keyboard with a friend, or add gamepads for up to four players on one screen.
-- **Network play** — Host a match or join by invite. Players, bots, and observers share four slots. See the [network play guide](NETWORK.md) for LAN and internet setup.
+- **Network play** — Choose **Host Online** for automatic port forwarding on compatible UPnP routers, or **Host LAN** for local play. Guests join by invite. Players, bots, and observers share four slots. See the [network play guide](NETWORK.md) for setup and troubleshooting.
 - **Custom matches** — Play on the classic islands or reuse a seed to revisit a generated map. Adjust the length of your term, choose bot strategies, and try rules like **Bountiful Seas** for double fishing income or **Hurricane Season** for more frequent hurricanes.
 - **Match history** — Watch a replay or compare round-by-round graphs to see when the lead changed hands.
 
@@ -33,6 +33,18 @@ dotnet run --project Utopic.csproj
 ```
 
 If you've already cloned the repository, run the last two commands from the folder containing `Utopic.csproj`.
+
+## Publish a standalone game
+
+For 64-bit Windows, run the following command from the project folder.
+
+```sh
+dotnet publish Utopic.csproj -c Release -r win-x64 -o bin/publish/win-x64
+```
+
+Distribute just `bin/publish/win-x64/Utopic.exe`. For Linux or macOS, replace `win-x64` in both places with the target runtime, such as `linux-x64`, `linux-arm64`, `osx-arm64` or `osx-x64`. The executable on those platforms is named `Utopic`.
+
+MonoGame builds the files in `Content/` from source. The game reads the compiled sprites, fonts, and sounds directly from the executable, so players don't need a separate `Content` folder. Settings and replays still use the existing Saved Games folder.
 
 ## Your first round
 

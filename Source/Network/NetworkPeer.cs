@@ -157,7 +157,7 @@ internal sealed class NetworkListener : IDisposable
     private readonly SemaphoreSlim handshakes = new(8);
     private readonly X509Certificate2 certificate;
     private readonly string token = Convert.ToHexString(RandomNumberGenerator.GetBytes(6));
-    public string Code => NetworkPeer.Fingerprint(certificate) + token;
+    public string Code => NetworkInvite.EncodeCode(NetworkPeer.Fingerprint(certificate), token);
     public int Port { get; }
     public bool Closed => arrivals.Reader.Completion.IsCompleted;
 
@@ -185,9 +185,12 @@ internal sealed class NetworkListener : IDisposable
         }
     }
 
-    public static string LocalAddress()
+    public static string LocalAddress() => LocalRoute().Address.ToString();
+
+    // The mapping and SSDP request must use the same interface as the LAN invite.
+    public static (IPAddress Address, IPAddress Gateway) LocalRoute()
     {
-        string address = null;
+        IPAddress address = null;
         try
         {
             foreach (var card in NetworkInterface.GetAllNetworkInterfaces())
@@ -195,17 +198,24 @@ internal sealed class NetworkListener : IDisposable
                 if (card.OperationalStatus != OperationalStatus.Up || card.NetworkInterfaceType == NetworkInterfaceType.Loopback)
                     continue;
                 var properties = card.GetIPProperties();
+                IPAddress gateway = null;
+                foreach (var route in properties.GatewayAddresses)
+                    if (route.Address.AddressFamily == AddressFamily.InterNetwork && !route.Address.Equals(IPAddress.Any))
+                    {
+                        gateway = route.Address;
+                        break;
+                    }
                 foreach (var entry in properties.UnicastAddresses)
                 {
                     if (entry.Address.AddressFamily != AddressFamily.InterNetwork) continue;
-                    address ??= entry.Address.ToString();
-                    if (properties.GatewayAddresses.Count > 0) return entry.Address.ToString();
+                    address ??= entry.Address;
+                    if (gateway != null) return (entry.Address, gateway);
                 }
             }
         }
         catch (NetworkInformationException) { }
         catch (PlatformNotSupportedException) { }
-        return address ?? "127.0.0.1";
+        return (address ?? IPAddress.Loopback, null);
     }
 
     public bool TryAccept(out NetworkPeer peer) => arrivals.Reader.TryRead(out peer);

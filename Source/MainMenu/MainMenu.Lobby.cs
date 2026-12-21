@@ -7,11 +7,12 @@ namespace Utopic;
 internal sealed partial class MainMenu
 {
     public const int LobbyBack = 0, FirstIsland = 1, RandomChoice = FirstIsland + GameBindings.PlayerCount,
-        CopyInvite = RandomChoice + 1, LobbyMouse = CopyInvite + 1, StartNetworkMatch = LobbyMouse + 1;
+        CopyOnline = RandomChoice + 1, CopyLan = CopyOnline + 1, LobbyMouse = CopyLan + 1,
+        StartNetworkMatch = LobbyMouse + 1;
 
     private readonly struct LobbyLayout
     {
-        public readonly Rectangle Players, Actions, Setup, Map, Back, Copy, Start, MouseToggle;
+        public readonly Rectangle Players, Actions, Setup, Map, Back, Online, Lan, Start, MouseToggle;
         public int MutatorTop => Map.Bottom + 224;
 
         public LobbyLayout(int width, NetworkSession session)
@@ -27,9 +28,17 @@ internal sealed partial class MainMenu
                 session.IsHost ? new Rectangle(left.X, SetupFooterTop, half, 56) :
                 new Rectangle(left.Center.X - 110, SetupFooterTop, 220, 56);
             Start = new Rectangle(left.Right - half, SetupFooterTop, half, 56);
-            int column = (left.Width - 2 * PanelInset - 8) / 2;
-            Copy = new Rectangle(left.Left + PanelInset, Actions.Top + 128, column, 47);
-            MouseToggle = new Rectangle(Copy.Right + 8, Copy.Top, column, Copy.Height);
+            int columns = session.Internet == null ? 2 : 3;
+            int column = (left.Width - 2 * PanelInset + 8) / columns - 8;
+            int x = left.Left + PanelInset;
+            if (session.Internet != null)
+            {
+                Online = new Rectangle(x, Actions.Top + 128, column, 47);
+                x = Online.Right + 8;
+            }
+            Lan = new Rectangle(x, Actions.Top + 128, column, 47);
+            MouseToggle = session.IsHost ? new Rectangle(Lan.Right + 8, Lan.Top, column, Lan.Height) :
+                new Rectangle(Actions.Center.X - 130, Lan.Top, 260, Lan.Height);
         }
 
         public Rectangle IslandButton(int index, int count)
@@ -44,7 +53,8 @@ internal sealed partial class MainMenu
             if (session.Phase != SessionPhase.Lobby) return -1;
             if (session.IsHost)
             {
-                if (Copy.Contains(pointer)) return CopyInvite;
+                if (Online.Contains(pointer)) return CopyOnline;
+                if (Lan.Contains(pointer)) return CopyLan;
                 if (Start.Contains(pointer)) return StartNetworkMatch;
                 if (MouseToggle.Contains(pointer)) return LobbyMouse;
             }
@@ -158,28 +168,40 @@ internal sealed partial class MainMenu
             LobbyLine(batch, face, state, face.Center.Y + 7, yours ? PanelFill : open ? Text : Muted);
         }
         panel.Inflate(-PanelInset, 0);
+        DrawLobbyMouseInput(batch, layout.MouseToggle, room.AllowMouseInput, session.IsHost, highlight == LobbyMouse);
         if (session.IsHost)
         {
-            DrawHomeButton(batch, layout.Copy, null, "COPY INVITE", true, highlight == CopyInvite);
-            bool focused = highlight == LobbyMouse;
-            var toggle = DrawHomePlate(batch, layout.MouseToggle, focused ? Text : HomeEdge,
-                focused ? HomeFace : PanelFill, PanelFill);
-            bool compact = toggle.Width < 210;
-            var labelArea = new Rectangle(toggle.Left + 5, toggle.Top, toggle.Width - (compact ? 69 : 117), toggle.Height);
-            LobbyLine(batch, labelArea, "MOUSE INPUT", toggle.Center.Y - 7, focused ? VictoryGold : Text);
-            DrawToggle(batch, toggle.Right - 58, toggle.Center.Y, room.AllowMouseInput, showState: !compact);
+            var online = session.Internet?.Current;
+            if (online != null)
+                DrawHomeButton(batch, layout.Online, null, "COPY ONLINE", online.Address != null, highlight == CopyOnline);
+            DrawHomeButton(batch, layout.Lan, null, "COPY LAN", true, highlight == CopyLan, smallLabel: online != null);
             DrawHomeButton(batch, layout.Start, session.CanStart ? MenuAction.Play : null, "START MATCH",
                 session.CanStart, session.CanStart && highlight == StartNetworkMatch);
-            LobbyLine(batch, panel, $"PRIVATE INVITE    {session.Address}", panel.Top + 182, HomeAccent);
-            LobbyLine(batch, panel, session.Code, panel.Top + 202, VictoryGold);
+            if (online != null)
+                LobbyLine(batch, panel, online.Address == null ? online.Message : $"{online.Message}    {online.Address}",
+                    panel.Top + 180, online.Address == null ? VictoryGold : HomeAccent);
+            int y = panel.Top + (online == null ? 185 : 198);
+            LobbyLine(batch, panel, $"LAN    {session.Address}", y, HomeAccent);
+            LobbyLine(batch, panel, session.Code, y + 18, VictoryGold);
         }
         else
         {
             LobbyLine(batch, panel, room.Watching ? "You are observing this match." :
-                "Pick an open island or swap with a bot.", panel.Top + 138, Text);
-            LobbyLine(batch, panel, room.AllowMouseInput ? "MOUSE INPUT ON" : "MOUSE INPUT OFF", panel.Top + 166, HomeAccent);
-            if (!room.Watching) LobbyLine(batch, panel, "Select your choice again to release it.", panel.Top + 194, HomeAccent);
+                "Pick an open island or swap with a bot.", panel.Top + 186, Text);
+            if (!room.Watching) LobbyLine(batch, panel, "Select your choice again to release it.", panel.Top + 206, HomeAccent);
         }
+    }
+
+    private void DrawLobbyMouseInput(SpriteBatch batch, Rectangle bounds, bool enabled, bool host, bool focused)
+    {
+        focused &= host;
+        var toggle = DrawHomePlate(batch, bounds, focused ? Text : host ? HomeEdge : PanelBorder,
+            focused ? HomeFace : PanelFill, PanelFill);
+        bool compact = toggle.Width < 210;
+        var labelArea = new Rectangle(toggle.Left + 5, toggle.Top, toggle.Width - (compact ? 69 : 117), toggle.Height);
+        LobbyLine(batch, labelArea, toggle.Width < 180 ? "MOUSE" : "MOUSE INPUT", toggle.Center.Y - 7,
+            focused ? VictoryGold : host ? Text : Muted);
+        DrawToggle(batch, toggle.Right - 58, toggle.Center.Y, enabled, showState: !compact);
     }
 
     private void DrawLobbySetup(SpriteBatch batch, MatchScreen match, LobbyLayout layout, NetworkSession session,
@@ -252,8 +274,15 @@ internal sealed partial class MainMenu
         }
         if (highlight == LobbyMouse)
             description = "Allow mouse controls for all players";
-        else if (highlight == CopyInvite)
-            description = $"Online, use your public IP and forward TCP {NetworkInvite.DefaultPort} if needed";
+        else if (highlight == CopyOnline && session.Internet != null)
+            description = session.Internet.Current switch
+            {
+                { Address: not null } => "Share this invite privately with players on other networks.",
+                { Checking: true } => "Looking for a connection. You can already invite LAN players.",
+                _ => $"Another player can host, or forward TCP {NetworkInvite.DefaultPort} manually."
+            };
+        else if (highlight == CopyLan)
+            description = "Share this invite privately with players on your local network.";
         else if (highlight == RandomChoice)
             description = "Draw from open and bot islands at match start";
         if (description.Length > 0) LobbyLine(batch, panel, description, panel.Bottom - 30, Text);

@@ -9,7 +9,7 @@ namespace Utopic;
 public partial class Utopic
 {
     private NetworkSession network;
-    private bool configuringHost;
+    private bool configuringHost, hostOnline;
     private string networkAddress = "", networkCode = "", networkStatus = "";
     private long copiedAt;
 
@@ -18,7 +18,7 @@ public partial class Utopic
         CloseNetwork();
         networkStatus = status;
         Show(Screen.Network);
-        selected = MainMenu.HostGame;
+        selected = string.IsNullOrWhiteSpace(hostOptions.PlayerName(0)) ? MainMenu.NetworkName : MainMenu.HostOnline;
     }
 
     private void CloseNetwork()
@@ -46,10 +46,10 @@ public partial class Utopic
     {
         try
         {
-            network = new NetworkSession(hostOptions);
+            network = new NetworkSession(hostOptions, online: hostOnline);
             networkStatus = "";
             Show(Screen.Lobby);
-            selected = MainMenu.CopyInvite;
+            selected = hostOnline ? MainMenu.CopyOnline : MainMenu.CopyLan;
         }
         catch (Exception e) when (NetworkPeer.ConnectionError(e))
         {
@@ -69,7 +69,7 @@ public partial class Utopic
     private static int NetworkTextLimit(int field) => field switch
     {
         MainMenu.NetworkAddress => NetworkInvite.MaxAddressLength,
-        MainMenu.NetworkCode => NetworkInvite.CodeLength,
+        MainMenu.NetworkCode => NetworkInvite.LegacyCodeLength,
         _ => MatchOptions.MaxPlayerNameLength
     };
 
@@ -81,16 +81,16 @@ public partial class Utopic
     {
         networkStatus = "";
         if (field == MainMenu.NetworkAddress) networkAddress = text;
-        else if (field == MainMenu.NetworkCode) networkCode = text.ToUpperInvariant();
+        else if (field == MainMenu.NetworkCode) networkCode = text;
         else hostOptions.SetPlayerName(0, text);
     }
 
     private bool PasteInvite(string text)
     {
         int split = text.IndexOf('#');
-        if (split < 1 || !NetworkInvite.TryParse(text[..split], text[(split + 1)..], out var invite)) return false;
+        if (split < 1 || !NetworkInvite.TryParse(text[..split], text[(split + 1)..], out _)) return false;
         networkAddress = text[..split].Trim();
-        networkCode = invite.Code;
+        networkCode = text[(split + 1)..].Trim();
         networkStatus = "";
         if (editedField >= 0) textAnchor = textCaret = EditedText.Length;
         caretBlinkStart = Stopwatch.GetTimestamp();
@@ -117,7 +117,13 @@ public partial class Utopic
         if (clicked && hovered < 0) { EndTextEdit(); return; }
         if (!clicked)
         {
-            MoveSelection(keyboard, MainMenu.NetworkBack + 1, width);
+            if (selected is MainMenu.HostOnline or MainMenu.HostLan &&
+                (PadStep.X != 0 || AdjustmentPressed(keyboard) != 0))
+            {
+                selected = selected == MainMenu.HostOnline ? MainMenu.HostLan : MainMenu.HostOnline;
+                showKeyboardFocus = true;
+            }
+            else MoveSelection(keyboard, MainMenu.NetworkBack + 1, width);
             if (!Pressed(keyboard, Keys.Enter) && !Pressed(keyboard, Keys.Space)) return;
         }
 
@@ -126,8 +132,9 @@ public partial class Utopic
             if (clicked) ClickTextField(keyboard, width, pointer);
             else BeginTextEdit(selected);
         }
-        else if (selected == MainMenu.HostGame)
+        else if (selected is MainMenu.HostOnline or MainMenu.HostLan)
         {
+            hostOnline = selected == MainMenu.HostOnline;
             configuringHost = true;
             Show(Screen.Setup);
         }
@@ -156,6 +163,7 @@ public partial class Utopic
         while (true)
         {
             index = (index + direction + count) % count;
+            if (index == MainMenu.CopyOnline && network.Internet == null) continue;
             if (room.Watching && index is >= MainMenu.FirstIsland and <= MainMenu.RandomChoice) continue;
             if (index is < MainMenu.FirstIsland or >= MainMenu.RandomChoice) return index;
             int island = index - MainMenu.FirstIsland;
@@ -192,9 +200,13 @@ public partial class Utopic
         if (selected == MainMenu.LobbyBack) LeaveLobby();
         else if (network.Phase != SessionPhase.Lobby) return;
         else if (selected == MainMenu.LobbyMouse) network.ToggleMouseInput();
-        else if (selected == MainMenu.CopyInvite)
+        else if (selected is MainMenu.CopyLan or MainMenu.CopyOnline)
         {
-            networkStatus = ClipboardText.Write($"{network.Address}#{network.Code}") ? "INVITE COPIED" : "COPY FAILED";
+            bool online = selected == MainMenu.CopyOnline;
+            string invite = network.Invite(online);
+            if (invite == null) { audio.Play(GameSound.Error); return; }
+            networkStatus = !ClipboardText.Write(invite) ? "COPY FAILED" :
+                online ? "ONLINE INVITE COPIED" : "LAN INVITE COPIED";
             copiedAt = Stopwatch.GetTimestamp();
         }
         else if (selected == MainMenu.StartNetworkMatch)

@@ -417,9 +417,11 @@ internal sealed partial class MainMenu(Texture2D atlas, ClassicMap classicMap, S
     }
 
     public void DrawSetup(SpriteBatch batch, MatchScreen match, int width, Vector2 pointer, int focus, int pressedDirection,
-        MatchOptions options, int editedField, int caret, int anchor, bool showCaret, float time, PadInput[] pads)
+        MatchOptions options, int editedField, int caret, int anchor, bool showCaret, float time, PadInput[] pads, bool hostOnline)
     {
-        DrawSetupWater(batch, width, time, options.NetworkSetup ? "HOST MATCH" : options.Multiplayer ? "LOCAL PLAY" : "MATCH SETUP");
+        string title = options.NetworkSetup ? (hostOnline ? "HOST ONLINE" : "HOST LAN") :
+            options.Multiplayer ? "LOCAL PLAY" : "MATCH SETUP";
+        DrawSetupWater(batch, width, time, title);
         Rectangle rules = SetupColumn(width, false);
         if (options.Multiplayer)
         {
@@ -675,7 +677,8 @@ internal sealed partial class MainMenu(Texture2D atlas, ClassicMap classicMap, S
         if (screen == Screen.Network)
         {
             Rectangle bounds = NetworkBounds(width, field);
-            localX = (pointerX - bounds.Left - TextFieldInset) / FieldScale(bounds, text);
+            localX = field == NetworkName ? (pointerX - NameStart(bounds)) / NameScale(bounds, text) :
+                (pointerX - bounds.Left - TextFieldInset) / FieldScale(bounds, text);
         }
         if (screen == Screen.Setup && LocalName(field))
         {

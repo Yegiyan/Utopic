@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Text;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Serialization;
@@ -8,22 +9,32 @@ namespace Utopic;
 
 // A room has its own certificate and private join token. The address can be
 // replaced with a public IP / DNS name without changing the rest of the invite.
-internal readonly record struct NetworkInvite(string Host, int Port, string Code)
+internal readonly record struct NetworkInvite(string Host, int Port, string Fingerprint, string Token)
 {
     public const int DefaultPort = 27861;
     public const int MaxAddressLength = 259;
     public const int FingerprintLength = 24;
-    public const int CodeLength = FingerprintLength + 12;
-    public string Token => Code[FingerprintLength..];
-    public string Fingerprint => Code[..FingerprintLength];
+    public const int LegacyCodeLength = FingerprintLength + 12;
+    public const int CodeLength = 24;
+
+    // Encode all 12 fingerprint bytes and 6 token bytes without changing the TLS or Hello checks.
+    public static string EncodeCode(string fingerprint, string token) =>
+        Base64Url.EncodeToString(Convert.FromHexString(fingerprint + token));
+
+    public static bool IsCodeCharacter(char c) => char.IsAsciiLetterOrDigit(c) || c is '-' or '_';
 
     public static bool TryParse(string address, string code, out NetworkInvite invite)
     {
         invite = default;
         address = address.Trim();
-        code = code.Trim().ToUpperInvariant();
-        if (address.Length > MaxAddressLength || address.Any(c => c is < '!' or > '~') ||
-            code.Length != CodeLength || !code.All(char.IsAsciiHexDigit)) return false;
+        code = code.Trim();
+        if (address.Length > MaxAddressLength || address.Any(c => c is < '!' or > '~')) return false;
+        string hex;
+        if (code.Length == CodeLength && code.All(IsCodeCharacter))
+            hex = Convert.ToHexString(Base64Url.DecodeFromChars(code));
+        else if (code.Length == LegacyCodeLength && code.All(char.IsAsciiHexDigit))
+            hex = code.ToUpperInvariant();
+        else return false;
         int port = DefaultPort;
         if (address.StartsWith('[') || address.Count(c => c == ':') == 1)
         {
@@ -36,7 +47,7 @@ internal readonly record struct NetworkInvite(string Host, int Port, string Code
         }
         if (address.StartsWith('[') && address.EndsWith(']')) address = address[1..^1];
         if (address.Length is 0 or > 253 || Uri.CheckHostName(address) == UriHostNameType.Unknown) return false;
-        invite = new(address, port, code);
+        invite = new(address, port, hex[..FingerprintLength], hex[FingerprintLength..]);
         return true;
     }
 }

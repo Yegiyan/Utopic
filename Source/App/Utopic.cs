@@ -71,7 +71,8 @@ public partial class Utopic : Game
             PreferredBackBufferHeight = settings.WindowSize.Y,
             HardwareModeSwitch = false
         };
-        Content.RootDirectory = "Content";
+        Content.Dispose();
+        Content = new EmbeddedContentManager(Services);
         IsMouseVisible = true;
         Window.AllowUserResizing = true;
         Window.Title = "Utopic";
@@ -99,6 +100,9 @@ public partial class Utopic : Game
     protected override void UnloadContent()
     {
         network?.Dispose();
+        // Give any outstanding UPnP cleanup a chance to finish before process exit.
+        if (!InternetHosting.Stopped.IsCompleted)
+            InternetHosting.Stopped.Wait(TimeSpan.FromSeconds(3));
         if (volumeChanged) SaveSettings();
         Window.TextInput -= OnTextInput;
         sceneTarget?.Dispose();
@@ -999,7 +1003,7 @@ public partial class Utopic : Game
         foreach (char character in text)
         {
             if (length == capacity) break;
-            bool allowed = screen == Screen.Network && editedField == MainMenu.NetworkCode ? char.IsAsciiHexDigit(character)
+            bool allowed = screen == Screen.Network && editedField == MainMenu.NetworkCode ? NetworkInvite.IsCodeCharacter(character)
                 : botSeed ? char.IsAsciiDigit(character)
                 : editedField == MainMenu.SeedIndex ? char.IsAsciiLetterOrDigit(character) || character is '-' or '_'
                 : character is >= ' ' and <= '~';
@@ -1481,7 +1485,7 @@ public partial class Utopic : Game
             else if (screen == Screen.Setup)
             {
                 mainMenu.DrawSetup(spriteBatch, matchScreen, width, pointer, focus, pressedDirection, matchOptions, editedField, textCaret,
-                    textAnchor, IsActive && TextCaretVisible, (float)gameTime.TotalGameTime.TotalSeconds, pads);
+                    textAnchor, IsActive && TextCaretVisible, (float)gameTime.TotalGameTime.TotalSeconds, pads, hostOnline);
             }
             else if (screen == Screen.Mutators)
                 mainMenu.DrawMutators(spriteBatch, width, pointer, focus, matchOptions, (float)gameTime.TotalGameTime.TotalSeconds);

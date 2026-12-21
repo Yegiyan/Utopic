@@ -10,11 +10,9 @@ internal sealed class PadKeyboard
 
     private static readonly string[][] NumberRows =
         [Keys("789"), Keys("456"), Keys("123"), [Delete, "0", Done]];
-    private static readonly string[][] HexRows =
-        [Keys("0123"), Keys("4567"), Keys("89AB"), Keys("CDEF"), [Clear, Delete, Done]];
     private static readonly string[][] NameRows =
         [Keys("1234567890"), Keys("QWERTYUIOP"), Keys("ASDFGHJKL-"), Keys("ZXCVBNM_.'"), [Space, Clear, Delete, Done]];
-    private static readonly string[][] SeedRows =
+    private static readonly string[][] CodeRows =
         [Keys("1234567890"), Keys("QWERTYUIOP"), Keys("ASDFGHJKL"), Keys("ZXCVBNM-_"), [Shift, Clear, Delete, Done]];
     private static readonly string[][] AddressRows =
         [Keys("1234567890"), Keys("QWERTYUIOP"), Keys("ASDFGHJKL-"), Keys("ZXCVBNM.:"), [Shift, "[", "]", Clear, Delete, Done]];
@@ -32,9 +30,9 @@ internal sealed class PadKeyboard
         rows = screen switch
         {
             Screen.BotOptions => NumberRows,
-            Screen.Network when field == MainMenu.NetworkCode => HexRows,
+            Screen.Network when field == MainMenu.NetworkCode => CodeRows,
             Screen.Network when field == MainMenu.NetworkAddress => AddressRows,
-            Screen.Setup when field == MainMenu.SeedIndex => SeedRows,
+            Screen.Setup when field == MainMenu.SeedIndex => CodeRows,
             _ => NameRows
         };
         if (rows == NameRows) Row = 2; // Start on A.

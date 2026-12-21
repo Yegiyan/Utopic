@@ -26,6 +26,7 @@ internal sealed class NetworkSession : IDisposable
 
     public bool IsHost { get; }
     public string Address { get; }
+    public InternetHosting Internet { get; }
     public string Code { get; }
     public Lobby Room { get; private set; }
     public ReplaySetup MatchSetup { get; private set; }
@@ -35,7 +36,7 @@ internal sealed class NetworkSession : IDisposable
     public string Error { get; private set; }
     public bool CanStart => IsHost && Phase == SessionPhase.Lobby && Room.Ready;
 
-    public NetworkSession(MatchOptions options, int port = NetworkInvite.DefaultPort)
+    public NetworkSession(MatchOptions options, int port = NetworkInvite.DefaultPort, bool online = false)
     {
         IsHost = true;
         var setup = options.CaptureSetup(Lobby.Width);
@@ -64,8 +65,16 @@ internal sealed class NetworkSession : IDisposable
         Options = Room.Validate();
         listener = new NetworkListener(port);
         Code = listener.Code;
-        Address = $"{NetworkListener.LocalAddress()}:{listener.Port}";
+        var route = NetworkListener.LocalRoute();
+        Address = $"{route.Address}:{listener.Port}";
+        if (online) Internet = new InternetHosting(route.Address, route.Gateway, listener.Port);
         Phase = SessionPhase.Lobby;
+    }
+
+    public string Invite(bool online)
+    {
+        string endpoint = online ? Internet?.Current.Address : Address;
+        return endpoint == null ? null : $"{endpoint}#{Code}";
     }
 
     public NetworkSession(NetworkInvite invite, string name)
@@ -332,6 +341,7 @@ internal sealed class NetworkSession : IDisposable
     {
         lifetime.Cancel();
         listener?.Dispose();
+        Internet?.Dispose();
         foreach (var peer in peers) peer.Dispose();
         if (connection != null) _ = ClosePendingAsync(connection);
     }

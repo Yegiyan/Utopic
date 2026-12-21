@@ -560,7 +560,7 @@ internal sealed partial class MainMenu
     }
 
     private void DrawHomeButton(SpriteBatch batch, Rectangle bounds, MenuAction? action, string label, bool enabled,
-        bool active, float back = 0, float visibility = 1)
+        bool active, float back = 0, float visibility = 1, bool smallLabel = false)
     {
         float gold = action is MenuAction.Play or MenuAction.Resume ? 1 : MathHelper.SmoothStep(0, 1, (back - 0.25f) * 2);
         Color edge = active ? Text : Color.Lerp(enabled ? HomeEdge : PanelBorder, new Color(255, 235, 156), gold);
@@ -585,7 +585,7 @@ internal sealed partial class MainMenu
         int available = bounds.Width - (!action.HasValue ? 24 : compact ? 52 : 92);
         int labelX = center.X + (compact && action.HasValue ? 14 : 0);
         float scale = Math.Min(1f, available / largeFont.MeasureString(label).X);
-        if (compact && scale < 0.75f)
+        if (smallLabel || compact && scale < 0.75f)
         {
             scale = Math.Min(1.25f, available / smallFont.MeasureString(label).X);
             DrawCentered(batch, smallFont, label, labelX, center.Y - (int)(7 * scale), ink, scale);

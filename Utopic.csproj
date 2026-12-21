@@ -7,6 +7,11 @@
     <TieredCompilation>false</TieredCompilation>
     <MonoGamePlatform>DesktopVK</MonoGamePlatform>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
   <PropertyGroup>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Icon.ico</ApplicationIcon>
@@ -33,4 +38,13 @@
     <PackageReference Include="MonoGame.Runtime.Linux.Vulkan" Version="3.8.6.1" />
     <PackageReference Include="MonoGame.Content.Builder.Task" Version="3.8.6.1" />
   </ItemGroup>
+  <!-- Use MGCB's output list so new assets are embedded even on a clean build. -->
+  <Target Name="EmbedGameContent" AfterTargets="RunContentBuilder">
+    <ItemGroup>
+      <EmbeddedResource Include="@(ExtraContent)" Condition="'%(ExtraContent.Extension)' == '.xnb'" WithCulture="false">
+        <LogicalName>Content/$([System.String]::Copy('%(ExtraContent.RecursiveDir)').Replace('\', '/'))%(ExtraContent.Filename)%(ExtraContent.Extension)</LogicalName>
+      </EmbeddedResource>
+      <ExtraContent Remove="@(EmbeddedResource)" />
+    </ItemGroup>
+  </Target>
 </Project>

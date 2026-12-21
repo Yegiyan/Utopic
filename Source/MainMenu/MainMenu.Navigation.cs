@@ -94,7 +94,8 @@ internal sealed partial class MainMenu
         }
         if (session.IsHost)
         {
-            targets.Add(new(CopyInvite, layout.Copy));
+            if (session.Internet != null) targets.Add(new(CopyOnline, layout.Online));
+            targets.Add(new(CopyLan, layout.Lan));
             if (session.CanStart) targets.Add(new(StartNetworkMatch, layout.Start));
             targets.Add(new(LobbyMouse, layout.MouseToggle));
         }
