@@ -1,0 +1,95 @@
+
+#----------------------------- Global Properties ----------------------------#
+
+/outputDir:bin/$(Platform)
+/intermediateDir:obj/$(Platform)
+/platform:DesktopVK
+/config:
+/profile:Reach
+/compress:False
+
+#-------------------------------- References --------------------------------#
+
+
+#---------------------------------- Content ---------------------------------#
+
+#begin assets/sprites.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyEnabled=False
+/build:assets/sprites.png
+
+#begin HudLarge.spritefont
+/importer:FontDescriptionImporter
+/processor:FontDescriptionProcessor
+/build:HudLarge.spritefont
+
+#begin HudSmall.spritefont
+/importer:FontDescriptionImporter
+/processor:FontDescriptionProcessor
+/build:HudSmall.spritefont
+
+#begin HudLabel.spritefont
+/importer:FontDescriptionImporter
+/processor:FontDescriptionProcessor
+/build:HudLabel.spritefont
+
+#begin assets/audio/BOAT_DESTROY.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/build:assets/audio/BOAT_DESTROY.wav
+
+#begin assets/audio/BUTTON.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/build:assets/audio/BUTTON.wav
+
+#begin assets/audio/ERROR.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/build:assets/audio/ERROR.wav
+
+#begin assets/audio/FISH_1.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/build:assets/audio/FISH_1.wav
+
+#begin assets/audio/FISH_2.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/build:assets/audio/FISH_2.wav
+
+#begin assets/audio/GAME_OVER.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/build:assets/audio/GAME_OVER.wav
+
+#begin assets/audio/HURRICANE_DESTROY.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/build:assets/audio/HURRICANE_DESTROY.wav
+
+#begin assets/audio/HURRICANE_SPAWN.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/build:assets/audio/HURRICANE_SPAWN.wav
+
+#begin assets/audio/RAIN_CROPS.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/build:assets/audio/RAIN_CROPS.wav
+
+#begin assets/audio/REBEL_DESTROY.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/build:assets/audio/REBEL_DESTROY.wav
+
+#begin assets/audio/ROUND_END.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/build:assets/audio/ROUND_END.wav
+
+#begin assets/audio/STORM_DESTROY.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/build:assets/audio/STORM_DESTROY.wav

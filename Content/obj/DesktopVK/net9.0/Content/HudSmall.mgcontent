@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PipelineBuildEvent xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <SourceFile>C:/Dev/Programs/Utopic/Content/HudSmall.spritefont</SourceFile>
+  <SourceTime>2026-12-06T13:13:28.3835818-08:00</SourceTime>
+  <DestFile>C:/Dev/Programs/Utopic/Content/bin/DesktopVK/Content/HudSmall.xnb</DestFile>
+  <DestTime>2026-12-06T13:13:31.7410663-08:00</DestTime>
+  <Importer>FontDescriptionImporter</Importer>
+  <ImporterTime>2026-11-03T16:14:02-08:00</ImporterTime>
+  <Processor>FontDescriptionProcessor</Processor>
+  <ProcessorTime>2026-11-03T16:14:02-08:00</ProcessorTime>
+  <Dependencies />
+  <BuildAsset />
+  <BuildOutput />
+</PipelineBuildEvent>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PipelineBuildEvent xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <SourceFile>C:/Dev/Programs/Utopic/Content/assets/audio/GAME_OVER.wav</SourceFile>
+  <SourceTime>2025-06-03T10:55:44-07:00</SourceTime>
+  <DestFile>C:/Dev/Programs/Utopic/Content/bin/DesktopVK/Content/assets/audio/GAME_OVER.xnb</DestFile>
+  <DestTime>2026-12-07T17:15:50.3353072-08:00</DestTime>
+  <Importer>WavImporter</Importer>
+  <ImporterTime>2026-11-03T16:14:02-08:00</ImporterTime>
+  <Processor>SoundEffectProcessor</Processor>
+  <ProcessorTime>2026-11-03T16:14:02-08:00</ProcessorTime>
+  <Dependencies />
+  <BuildAsset />
+  <BuildOutput />
+</PipelineBuildEvent>
