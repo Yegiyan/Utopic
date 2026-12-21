@@ -51,7 +51,9 @@ With the mouse, click land to build, drag across tiles to build in bulk, or clic
 
 ## Credits
 
-Created by Hike and Codex. Based on *Utopia* (1981) from Intellivision Productions, Inc.
+Created by [Hike](https://github.com/Yegiyan) and [Codex](https://github.com/codex), OpenAI's coding agent.
+
+Based on *Utopia* (1981) from Intellivision Productions, Inc.
 
 - **Graphics and design** — Don Daglow
 - **Sound** — Russ Lieblick
