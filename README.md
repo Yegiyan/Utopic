@@ -42,36 +42,6 @@ dotnet run --project Utopic.csproj
 
 If you've already cloned the repository, run the last two commands from the folder containing `Utopic.csproj`.
 
-## Publish a standalone game
-
-For 64-bit Windows, run the following command from the project folder.
-
-```sh
-dotnet publish Utopic.csproj -c Release -r win-x64 -o bin/publish/win-x64
-```
-
-Distribute just `bin/publish/win-x64/Utopic.exe`. For Linux or macOS, replace `win-x64` in both places with the target runtime, such as `linux-x64`, `linux-arm64`, `osx-arm64` or `osx-x64`. The executable on those platforms is named `Utopic`.
-
-MonoGame builds the files in `Content/` from source. The game reads the compiled sprites, fonts, and sounds directly from the executable, so players don't need a separate `Content` folder. Settings and replays still use the existing Saved Games folder.
-
-### Publish an in-game update
-
-1. Set `GameVersion` in `Source/App/Utopic.cs` **before publishing**. Match the GitHub tag, for example `2.0 RC` for `v2.0RC`, then `2.0` for `v2.0`. The final version sorts after its release candidates.
-2. Publish each platform as a single file. Attach the Windows x64 build as `Utopic.exe` or `Utopic-win-x64.exe`. For other runtimes use `Utopic-<runtime>`, such as `Utopic-linux-x64` or `Utopic-osx-arm64`. Windows builds use the `.exe` extension.
-3. Publish the GitHub release as **Latest**. The updater skips drafts, GitHub prereleases, archives, and assets without a SHA-256 digest. Players with a build that predates the updater need to download a standalone build once.
-
-Source runs skip the update check. Run the offline update tests with `dotnet run --project Tests/UpdateTests.csproj`.
-
-## Your first round
-
-Choose **Play → Local Play → Start Match** to face a bot with the default settings. A term lasts 20 rounds of 60 seconds each.
-
-1. **Plant two crops.** Select an empty tile on your island to open the build wheel. Choose **Crops** and repeat on a second tile. At 3 gold each, the two plots feed your starting population for 6 gold. Replant as they expire.
-2. **Build housing.** Spend 60 gold to house 500 people. You'll have 34 gold left.
-3. **Launch a fishing boat.** Spend 25 gold, select the boat, and steer it toward a school of fish. Watch for pirates and head back to the harbor when a hurricane approaches.
-
-Open **How to Play** in the game for building costs, weather effects, and boat controls.
-
 ## Default controls
 
 | Action | Player 1 | Player 2 | Gamepad |
